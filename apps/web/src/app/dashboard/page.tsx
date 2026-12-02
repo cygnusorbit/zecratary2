@@ -61,6 +61,8 @@ export default function DashboardPage() {
   const [upcomingMeal, setUpcomingMeal] = useState<UpcomingMealData | null>(null);
   
   const [loading, setLoading] = useState<boolean>(false);
+  // False until the first server answer arrives: nothing from a default or a cached copy is painted before that.
+  const [statsReady, setStatsReady] = useState<boolean>(false);
   const [refreshFeedback, setRefreshFeedback] = useState<boolean>(false);
 
   // Day / Dark Mode Dynamic Bindings
@@ -250,17 +252,6 @@ export default function DashboardPage() {
         }
       }
 
-      if (localRecipes.length > 0) {
-        const first = localRecipes[0];
-        const prep = parseInt(first.prepTimeMinutes || first.prepTime) || 15;
-        const cook = parseInt(first.cookTimeMinutes || first.cookTime) || 20;
-        setUpcomingMeal({
-          mealType: (first.category || first.recipeType || 'Dinner').toUpperCase(),
-          title: first.title || first.name || 'Saved Dish',
-          timeOrTags: `${prep + cook} mins • ${first.tags?.[0] || t('favorite', 'Favorite')}`,
-          imageUrl: first.imageUrl || first.image
-        });
-      }
     } catch (_) {}
   }, [t]);
 
@@ -300,6 +291,7 @@ export default function DashboardPage() {
       computeLocalFallbackMetrics(activeUser);
     } finally {
       isFetchingRef.current = false;
+      setStatsReady(true);
     }
   }, [computeLocalFallbackMetrics]);
 
@@ -347,7 +339,6 @@ export default function DashboardPage() {
     }
 
     setCurrentUser(user);
-    computeLocalFallbackMetrics(user);
     fetchDashboardStats(user);
 
     let debounceTimer: NodeJS.Timeout | null = null;
@@ -528,7 +519,7 @@ export default function DashboardPage() {
               >
                 {t('currentUserActivePlan', 'Current User: Active Plan')}
               </span>
-              {planInterval && (
+              {statsReady && planInterval && (
                 <span 
                   className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase border"
                   style={{
@@ -543,10 +534,14 @@ export default function DashboardPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              {statsReady ? (
               <span className="text-base sm:text-lg font-black tracking-tight" style={{ color: cEmerald }}>
                 {planDisplayName || subscriptionPlan || 'Taster'}
               </span>
-              <span 
+              ) : (
+              <span className="inline-block h-6 w-28 rounded-md animate-pulse transition-colors duration-200" style={{ backgroundColor: 'var(--color-inner-dark)' }} />
+              )}
+              {statsReady && <span 
                 className="text-[10px] font-bold px-2 py-0.5 rounded-md border flex items-center gap-1"
                 style={{
                   backgroundColor: isHighestPlan ? 'rgba(245, 158, 11, 0.1)' : cCardBg,
@@ -556,10 +551,10 @@ export default function DashboardPage() {
               >
                 {isHighestPlan && <Sparkles className="h-2.5 w-2.5" />}
                 {isHighestPlan ? (t('highestPlan', 'Highest Tier')) : (t('active', 'Active'))}
-              </span>
+              </span>}
             </div>
 
-            {planExpiryDate && (
+            {statsReady && planExpiryDate && (
               <span className="text-[10px] block opacity-75 font-medium" style={{ color: cSubText }}>
                 {(t('renewsOrExpires', 'Renews: {date}')).replace('{date}', new Date(planExpiryDate).toLocaleDateString())}
               </span>
@@ -567,7 +562,7 @@ export default function DashboardPage() {
           </div>
 
           {/* Upgrade or Change CTA Trigger */}
-          {isHighestPlan ? (
+          {!statsReady ? null : isHighestPlan ? (
             <Link
               href="/subscriptions"
               data-lpignore="true"
@@ -649,7 +644,7 @@ export default function DashboardPage() {
             className="text-3xl font-black mt-2 block"
             style={{ color: cPrimary }}
           >
-            {loading ? '...' : recipesCount}
+            {(loading || !statsReady) ? <span className="inline-block h-8 w-12 rounded-md animate-pulse transition-colors duration-200" style={{ backgroundColor: 'var(--color-inner-dark)' }} /> : recipesCount}
           </span>
         </Link>
 
@@ -675,7 +670,7 @@ export default function DashboardPage() {
             className="text-3xl font-black mt-2 block"
             style={{ color: cEmerald }}
           >
-            {loading ? '...' : recipeBooksCount}
+            {(loading || !statsReady) ? <span className="inline-block h-8 w-12 rounded-md animate-pulse transition-colors duration-200" style={{ backgroundColor: 'var(--color-inner-dark)' }} /> : recipeBooksCount}
           </span>
         </Link>
 
@@ -702,7 +697,7 @@ export default function DashboardPage() {
               className="text-3xl font-black block"
               style={{ color: cText }}
             >
-              {loading ? '...' : pantryStockCount}
+              {(loading || !statsReady) ? <span className="inline-block h-8 w-12 rounded-md animate-pulse transition-colors duration-200" style={{ backgroundColor: 'var(--color-inner-dark)' }} /> : pantryStockCount}
             </span>
             {expiringPantryCount > 0 && (
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/30">
@@ -735,7 +730,7 @@ export default function DashboardPage() {
               className="text-3xl font-black block"
               style={{ color: cText }}
             >
-              {loading ? '...' : groceryItemsCount}
+              {(loading || !statsReady) ? <span className="inline-block h-8 w-12 rounded-md animate-pulse transition-colors duration-200" style={{ backgroundColor: 'var(--color-inner-dark)' }} /> : groceryItemsCount}
             </span>
             {groceryItemsCount > 0 ? (
               <span 
@@ -787,7 +782,9 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex-1 flex flex-col justify-center my-2">
-            {upcomingMeal ? (
+            {!statsReady ? (
+              <div className="h-24 rounded-xl border animate-pulse transition-colors duration-200" style={{ backgroundColor: 'var(--color-inner-dark)', borderColor: cBorder }} />
+            ) : upcomingMeal ? (
               <div 
                 className="p-4 rounded-xl border flex items-center gap-4 shadow-inner transition-colors duration-200"
                 style={{

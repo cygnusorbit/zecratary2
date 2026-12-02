@@ -62,7 +62,7 @@ export default function ImportPage() {
 
   // Token & AI Settings Telemetry
   const [tokenBalance, setTokenBalance] = useState<number>(0);
-  const [tokenSymbol, setTokenSymbol] = useState<string>('🪙');
+  const [tokenSymbol, setTokenSymbol] = useState<string>('');
   const [tokenName, setTokenName] = useState<string>('Foodie Token');
   const [isTokenEnabled, setIsTokenEnabled] = useState<boolean>(true);
   const [tokenCosts, setTokenCosts] = useState<{ url: number; text: number; photo: number }>({
@@ -74,7 +74,7 @@ export default function ImportPage() {
   const [isTokenPurchaseOpen, setIsTokenPurchaseOpen] = useState(false);
 
   // Dynamic AI Model Sync
-  const [activeAiModel, setActiveAiModel] = useState<string>('gemini-2.5-flash');
+  const [activeAiModel, setActiveAiModel] = useState<string>('');
   const [activeAiProvider, setActiveAiProvider] = useState<string>('gemini');
   const [enableWebSearch, setEnableWebSearch] = useState<boolean>(true);
   const [strictDietEnforcement, setStrictDietEnforcement] = useState<boolean>(false);
@@ -735,7 +735,7 @@ export default function ImportPage() {
             title={t('activeModelConfiguredTooltip', 'Active Model configured dynamically in /admin/ai-settings')}
           >
             <Cpu className="h-3.5 w-3.5" style={{ color: 'var(--color-primary)' }} />
-            <span className="font-mono">{activeAiModel}</span>
+            <span className="font-mono">{activeAiModel || <span className="inline-block h-3 w-24 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} />}</span>
           </div>
 
           {!isTokenEnabled && (

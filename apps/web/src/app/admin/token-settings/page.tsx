@@ -522,7 +522,7 @@ export default function AdminTokenSettingPage() {
     return filteredTransactions.slice(start, start + ledgerPageSize);
   }, [filteredTransactions, ledgerPage, ledgerPageSize]);
 
-  const activeTokenSymbol = settings.tokenSymbol || '🪙';
+  const activeTokenSymbol = loading ? '' : (settings.tokenSymbol || '🪙');
 
   return (
     <div 

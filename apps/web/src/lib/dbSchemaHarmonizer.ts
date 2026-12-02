@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { parseMysqlConfig } from './mysql';
 import { getActiveDatabase } from './dbConfig';
+import { healPostgresColumns, healMysqlColumns } from './schemaHeal';
 
 let harmonized = false;
 
@@ -97,6 +98,9 @@ async function harmonizePostgreSql(connectionString: string): Promise<boolean> {
       } catch (_) {}
     }
 
+    // Every other column the code expects (older tables were created before those columns existed).
+    await healPostgresColumns(client);
+
     await client.end();
     return true;
   } catch (_) {
@@ -166,6 +170,8 @@ async function harmonizeMySql(connectionString: string): Promise<boolean> {
       await connection.query(`UPDATE admin_settings SET \`key\` = COALESCE(setting_key, '') WHERE \`key\` IS NULL`);
       await connection.query(`UPDATE admin_settings SET setting_key = COALESCE(\`key\`, '') WHERE setting_key IS NULL`);
     } catch (_) {}
+
+    await healMysqlColumns(connection);
 
     await connection.end();
     return true;

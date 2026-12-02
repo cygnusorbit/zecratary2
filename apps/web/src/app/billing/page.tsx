@@ -471,7 +471,7 @@ export default function BillingPage() {
             </div>
           </div>
           <div className="text-2xl font-black font-mono" style={{ color: 'var(--color-emerald, #10b981)' }}>
-            {currencySymbol}{stats.totalPaid}
+            {loading ? <span className="inline-block h-6 w-20 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : `${currencySymbol}${stats.totalPaid}`}
           </div>
         </div>
 
@@ -486,7 +486,7 @@ export default function BillingPage() {
             </div>
           </div>
           <div className="text-2xl font-black font-mono">
-            {stats.invoiceCount}
+            {loading ? <span className="inline-block h-6 w-10 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : stats.invoiceCount}
           </div>
         </div>
 
@@ -501,7 +501,7 @@ export default function BillingPage() {
             </div>
           </div>
           <div className="text-base font-black capitalize truncate" style={{ color: 'var(--color-emerald, #10b981)' }}>
-            {(activeTransaction?.planName || user?.plan_name || (isFreePlan ? 'Taster (Free)' : user?.subscription_plan || 'Taster')).replace(/-/g, ' ')}
+            {loading ? <span className="inline-block h-5 w-28 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : (activeTransaction?.planName || user?.plan_name || (isFreePlan ? 'Taster (Free)' : user?.subscription_plan || 'Taster')).replace(/-/g, ' ')}
           </div>
         </div>
 
@@ -516,7 +516,7 @@ export default function BillingPage() {
             </div>
           </div>
           <div className="text-2xl font-black font-mono" style={{ color: 'var(--color-emerald, #10b981)' }}>
-            {currencySymbol}{Number(user?.wallet_balance || 0).toFixed(2)}
+            {loading ? <span className="inline-block h-6 w-20 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : `${currencySymbol}${Number(user?.wallet_balance || 0).toFixed(2)}`}
           </div>
         </div>
       </div>
@@ -554,7 +554,7 @@ export default function BillingPage() {
             color: 'var(--color-text-secondary, #94a3b8)'
           }}
         >
-          {t('invoicesReceiptsTab', 'Invoices & Receipts')} ({transactions.length})
+          {t('invoicesReceiptsTab', 'Invoices & Receipts')} ({loading ? '…' : transactions.length})
         </button>
       </div>
 

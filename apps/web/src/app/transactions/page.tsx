@@ -141,7 +141,7 @@ function TransactionsContent() {
   const currentUserRef = useRef<ExtendedUser | null>(null);
 
   // Token identity & Owner token balance
-  const [tokenIdentity, setTokenIdentity] = useState<TokenSettingIdentity>({ tokenName: 'Tokens', tokenSymbol: '🪙' });
+  const [tokenIdentity, setTokenIdentity] = useState<TokenSettingIdentity>({ tokenName: 'Tokens', tokenSymbol: '' });
   const [ownerTokenBalance, setOwnerTokenBalance] = useState<number>(0);
 
   // Wallet identity & Owner wallet balance

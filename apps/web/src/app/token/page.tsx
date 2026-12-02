@@ -52,7 +52,7 @@ export default function TokenPortalPage() {
   const [tokenBalance, setTokenBalance] = useState<number>(0);
   const [walletBalance, setWalletBalance] = useState<number>(0.00);
   const [currencySymbol, setCurrencySymbol] = useState<string>('$');
-  const [tokenSymbol, setTokenSymbol] = useState<string>('🪙');
+  const [tokenSymbol, setTokenSymbol] = useState<string>('');
   const [tokenIcon, setTokenIcon] = useState<string>('');
   const [tokenName, setTokenName] = useState<string>('Foodie Token');
   const [isTokenEnabled, setIsTokenEnabled] = useState<boolean>(true);

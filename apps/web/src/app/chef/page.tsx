@@ -366,6 +366,7 @@ export default function ChefChatPage() {
   const [enablePantryContext, setEnablePantryContext] = useState<boolean>(true);
   const [maxPlanDays, setMaxPlanDays] = useState<number>(7);
   const [recommendedRecipeUrls, setRecommendedRecipeUrls] = useState<string[]>([]);
+  const [prefsReady, setPrefsReady] = useState<boolean>(false);
 
   // Voice Interaction State
   const [enableVoiceInteraction, setEnableVoiceInteraction] = useState<boolean>(true);
@@ -379,7 +380,7 @@ export default function ChefChatPage() {
 
   // Token Telemetry
   const [tokenBalance, setTokenBalance] = useState<number>(0);
-  const [tokenSymbol, setTokenSymbol] = useState<string>('🪙');
+  const [tokenSymbol, setTokenSymbol] = useState<string>('');
   const [tokenName, setTokenName] = useState<string>('Foodie Token');
   const [isTokenEnabled, setIsTokenEnabled] = useState<boolean>(true);
   const [chefCost, setChefCost] = useState<number>(1);
@@ -1539,7 +1540,7 @@ export default function ChefChatPage() {
 
     applySavedTheme();
     loadActiveChat(user);
-    loadUserPreferences(user);
+    loadUserPreferences(user).finally(() => setPrefsReady(true));
     loadUserSavedRecipes(user);
     fetchTelemetry();
     fetchChatHistory(1, 'all');
@@ -2060,7 +2061,7 @@ export default function ChefChatPage() {
               color: 'var(--color-emerald)'
             }}
           >
-            {t('nationalCuisineLabelPref', 'National Cuisine:')} <strong className="font-bold" style={{ color: 'var(--color-text)' }}>{country || t('notSetLabel', 'Not set')}</strong>
+            {t('nationalCuisineLabelPref', 'National Cuisine:')} <strong className="font-bold" style={{ color: 'var(--color-text)' }}>{prefsReady ? (country || t('notSetLabel', 'Not set')) : <span className="inline-block h-3 w-14 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} />}</strong>
           </span>
 
           {selectedDiets.map((d) => (

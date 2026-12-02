@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
     let templates: any[] = [];
     try {
       const res: any = await query(`
-        SELECT id, user_id, title, description, duration_days, is_public, days_json, created_at, updated_at
+        SELECT *
         FROM meal_templates
         WHERE user_id = $1 OR is_public = true
         ORDER BY created_at DESC;

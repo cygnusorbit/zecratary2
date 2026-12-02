@@ -964,18 +964,18 @@ function WalletContent() {
             <div className="flex justify-between items-center opacity-80">
               <span>{t('totalDeposited', 'Total Deposited')}:</span>
               <span className="font-bold font-mono text-emerald-400">
-                +{activeCurrencySymbol}{(typeof stats.totalDeposited === 'number' ? stats.totalDeposited : (balance || 0)).toFixed(2)}
+                {initialLoading ? <span className="inline-block h-3.5 w-14 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : `+${activeCurrencySymbol}${(typeof stats.totalDeposited === 'number' ? stats.totalDeposited : (balance || 0)).toFixed(2)}`}
               </span>
             </div>
             <div className="flex justify-between items-center opacity-80">
               <span>{t('totalSpent', 'Total Spent')}:</span>
               <span className="font-bold font-mono text-rose-400">
-                -{activeCurrencySymbol}{(stats.totalSpent || 0).toFixed(2)}
+                {initialLoading ? <span className="inline-block h-3.5 w-14 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : `-${activeCurrencySymbol}${(stats.totalSpent || 0).toFixed(2)}`}
               </span>
             </div>
             <div className="flex justify-between items-center opacity-80">
               <span>{t('totalEvents', 'Total Events')}:</span>
-              <span className="font-bold font-mono">{stats.totalEvents || transactions.length || 0}</span>
+              <span className="font-bold font-mono">{initialLoading ? <span className="inline-block h-3.5 w-8 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : (stats.totalEvents || transactions.length || 0)}</span>
             </div>
           </div>
         </div>

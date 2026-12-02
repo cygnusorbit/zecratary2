@@ -1002,7 +1002,7 @@ export default function SubscriptionsPage() {
           </div>
         )}
 
-        {expiryInfo.isExpired && (
+        {!loading && expiryInfo.isExpired && (
           <div 
             className="p-4 rounded-3xl border flex items-center justify-between gap-3 shadow-sm animate-in fade-in"
             style={{ backgroundColor: 'var(--color-card, #0f172a)', borderColor: '#ef4444', color: 'var(--color-text, #f8fafc)' }}
@@ -1025,7 +1025,7 @@ export default function SubscriptionsPage() {
 
         {/* SECTION 1: ACCOUNT & MEMBERSHIP OVERVIEW */}
         <div 
-          className="p-6 sm:p-8 rounded-3xl border shadow-xl space-y-6 transition-colors duration-200"
+          className={`p-6 sm:p-8 rounded-3xl border shadow-xl space-y-6 transition-colors duration-200 ${loading ? 'animate-pulse pointer-events-none [&_*]:invisible' : ''}`}
           style={{
             backgroundColor: 'var(--color-card, #0f172a)',
             borderColor: 'var(--color-border, #1e293b)'

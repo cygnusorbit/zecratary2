@@ -206,7 +206,7 @@ export default function AdminPlansPage() {
   // Dynamic Currency & Token Telemetry (Synced with /admin/token-setting)
   const [currencySymbol, setCurrencySymbol] = useState('$');
   const [currencyCode, setCurrencyCode] = useState('USD');
-  const [tokenSymbol, setTokenSymbol] = useState('🪙');
+  const [tokenSymbol, setTokenSymbol] = useState('');
   const [tokenName, setTokenName] = useState('Tokens');
 
   // Dynamic AI Models (Synced with /admin/ai-settings - Model Version Identifier)

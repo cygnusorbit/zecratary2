@@ -547,7 +547,7 @@ function ProfileContent() {
             </Link>
           </div>
           <div className="text-2xl font-black font-mono">
-            {tokenBalance.toLocaleString()} <span className="text-amber-500 text-xs"><DynamicTokenIcon size={16} className="w-4 h-4 inline-block" /></span>
+            {loading ? <span className="inline-block h-6 w-16 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : tokenBalance.toLocaleString()} <span className="text-amber-500 text-xs"><DynamicTokenIcon size={16} className="w-4 h-4 inline-block" /></span>
           </div>
         </div>
 
@@ -563,7 +563,7 @@ function ProfileContent() {
             </Link>
           </div>
           <div className="text-2xl font-black font-mono text-emerald-400">
-            {currencySymbol}{walletBalance.toFixed(2)}
+            {loading ? <span className="inline-block h-6 w-20 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : `${currencySymbol}${walletBalance.toFixed(2)}`}
           </div>
         </div>
 
@@ -595,7 +595,7 @@ function ProfileContent() {
             </button>
           </div>
           <div className="text-2xl font-black font-mono">
-            {stats.totalEvents || stats.totalDeducted || 0}
+            {loading ? <span className="inline-block h-6 w-10 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : (stats.totalEvents || stats.totalDeducted || 0)}
           </div>
         </div>
       </div>

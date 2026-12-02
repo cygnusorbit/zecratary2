@@ -212,6 +212,7 @@ export default function TemplatesPage() {
   const [savedRecipes, setSavedRecipes] = useState<any[]>([]);
   const [search, setSearch] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
+  const [storageReady, setStorageReady] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Modal 1: Create / Edit Blueprint
@@ -451,7 +452,7 @@ export default function TemplatesPage() {
 
   useEffect(() => {
     initAuthStorage();
-    loadStorageSettings();
+    loadStorageSettings().finally(() => setStorageReady(true));
 
     let resolvedUser = getCurrentUser();
     if (!resolvedUser) {
@@ -834,7 +835,7 @@ export default function TemplatesPage() {
               title={`${t('activeEngine', 'Active Engine')}: ${activeProviderLabel} (${activePrefixLabel})`}
             >
               <HardDrive className="h-3 w-3" style={{ color: 'var(--color-primary)' }} />
-              <span>{activeProviderLabel}: {activePrefixLabel}</span>
+              {storageReady ? <span>{activeProviderLabel}: {activePrefixLabel}</span> : <span className="inline-block h-3 w-28 rounded animate-pulse" style={{ backgroundColor: 'var(--color-border)' }} />}
             </span>
           </div>
           <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
@@ -902,7 +903,9 @@ export default function TemplatesPage() {
           </div>
 
           <div className="space-y-3">
-            {filteredTemplates.length === 0 ? (
+            {loading && filteredTemplates.length === 0 ? (
+              <div className="h-24 rounded-2xl border animate-pulse" style={{ backgroundColor: 'var(--color-inner-dark)', borderColor: 'var(--color-border)' }} />
+            ) : filteredTemplates.length === 0 ? (
               <div className="p-8 text-center text-xs opacity-50 border rounded-2xl" style={{ borderColor: 'var(--color-border)' }}>
                 {t('noBlueprintsFound', 'No Blueprints Found')}
               </div>

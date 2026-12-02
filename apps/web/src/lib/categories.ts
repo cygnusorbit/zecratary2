@@ -72,15 +72,16 @@ export function useIngredientCategories(): any {
       const React = require('react');
       if (React.useState && React.useEffect) {
         const [categories, setCategories] = React.useState(memoryCategories);
+        const [loaded, setLoaded] = React.useState(false);
         React.useEffect(() => {
           fetchCategories().then((c: any) => {
             if (Array.isArray(c) && c.length) setCategories(c);
-          });
+          }).finally(() => setLoaded(true));
         }, []);
         const res: any = categories;
         res.categories = categories;
         res.setCategories = setCategories;
-        res.loading = false;
+        res.loading = !loaded;
         return res;
       }
     } catch (_) {}

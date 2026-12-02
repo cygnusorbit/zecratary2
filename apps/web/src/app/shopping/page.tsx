@@ -621,7 +621,7 @@ export default function ShoppingPage() {
               style={{ backgroundColor: 'var(--color-inner-dark)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
             >
               <option value="All">{t('allCategories', 'All Categories')}</option>
-              {categoriesList.map((cat, idx) => (
+              {!remoteCategories.loading && categoriesList.map((cat, idx) => (
                 <option key={`filter_cat_${cat}_${idx}`} value={cat}>{getCategoryLabel(cat)}</option>
               ))}
             </select>

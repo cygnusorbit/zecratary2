@@ -352,6 +352,8 @@ export default function Sidebar() {
       return isNaN(val) ? 0 : val;
     } catch (_) { return 0; }
   });
+  // False until the first answer from /api/tokens and /api/wallet: until then no balance or symbol is painted.
+  const [balancesReady, setBalancesReady] = useState<boolean>(false);
   const [walletCurrency, setWalletCurrency] = useState<string>('USD');
   const [walletSymbol, setWalletSymbol] = useState<string>('$');
 
@@ -463,6 +465,7 @@ export default function Sidebar() {
         if (cfg?.tokenSymbol) setTokenSymbol(cfg.tokenSymbol);
       }
     } catch (_) {}
+    setBalancesReady(true);
   }, []);
 
   const syncUserState = useCallback(() => {
@@ -862,10 +865,10 @@ export default function Sidebar() {
                 className="text-xs font-mono font-black" 
                 style={{ color: 'var(--color-emerald)' }}
               >
-                {walletSymbol}{Number(walletBalance || 0).toFixed(2)}
+                {balancesReady ? <>{walletSymbol}{Number(walletBalance || 0).toFixed(2)}</> : <span className="inline-block h-3.5 w-12 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} />}
               </span>
               <span className="text-[10px] font-bold opacity-60 font-mono">
-                {walletCurrency}
+                {balancesReady ? walletCurrency : ''}
               </span>
             </Link>
 
@@ -898,10 +901,10 @@ export default function Sidebar() {
                 className="text-xs font-mono font-black" 
                 style={{ color: 'var(--color-emerald)' }}
               >
-                {Number(tokenBalance || 0).toLocaleString()}
+                {balancesReady ? Number(tokenBalance || 0).toLocaleString() : <span className="inline-block h-3.5 w-10 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} />}
               </span>
               <span className="text-xs font-bold text-amber-500 font-mono">
-                {tokenSymbol}
+                {balancesReady ? tokenSymbol : ''}
               </span>
             </Link>
 
@@ -1306,7 +1309,7 @@ export default function Sidebar() {
               title={financeWalletLabel}
             >
               <span suppressHydrationWarning style={{ color: 'var(--color-emerald)' }}>
-                {walletSymbol}{Number(walletBalance || 0).toFixed(2)}
+                {balancesReady ? <>{walletSymbol}{Number(walletBalance || 0).toFixed(2)}</> : <span className="inline-block h-3.5 w-12 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} />}
               </span>
             </Link>
             <Link 
@@ -1333,7 +1336,7 @@ export default function Sidebar() {
               title={t('token', 'Token')}
             >
               <span suppressHydrationWarning style={{ color: 'var(--color-emerald)' }}>
-                {Number(tokenBalance || 0).toLocaleString()}
+                {balancesReady ? Number(tokenBalance || 0).toLocaleString() : <span className="inline-block h-3.5 w-10 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} />}
               </span>
             </Link>
             <Link 

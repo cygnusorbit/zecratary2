@@ -90,6 +90,7 @@ export default function BooksPage() {
   const { t } = useTranslation();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [books, setBooks] = useState<any[]>([]);
+  const [booksReady, setBooksReady] = useState<boolean>(false);
   const [recipes, setRecipes] = useState<any[]>([]);
   const [isDayMode, setIsDayMode] = useState<boolean>(false);
   
@@ -276,6 +277,7 @@ export default function BooksPage() {
     }));
 
     setBooks(syncdBooks);
+    setBooksReady(true);
 
     // Mirror to local storage
     if (typeof window !== 'undefined') {
@@ -807,7 +809,7 @@ export default function BooksPage() {
             {currentUser 
               ? (t('recipeBooksSubtitleUser', "{name}'s curated cookbooks ({count})"))
                   .replace('{name}', String(currentUser.name ?? ''))
-                  .replace('{count}', String(books.length))
+                  .replace('{count}', booksReady ? String(books.length) : '…')
               : (t('recipeBooksSubtitleDefault', 'Organize your saved recipes into curated digital cookbooks'))}
           </p>
         </div>
@@ -899,7 +901,11 @@ export default function BooksPage() {
       </div>
 
       {/* Books Grid */}
-      {paginatedBooks.length === 0 ? (
+      {!booksReady ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[0,1,2].map(i => (<div key={i} className="h-48 rounded-3xl border animate-pulse" style={{ backgroundColor: 'var(--color-inner-dark)', borderColor: 'var(--color-border)' }} />))}
+        </div>
+      ) : paginatedBooks.length === 0 ? (
         <div 
           className="p-12 rounded-3xl text-center space-y-2 border"
           style={{

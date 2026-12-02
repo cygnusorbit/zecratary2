@@ -69,6 +69,8 @@ async function ensureSchema(client: any) {
       ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS is_free BOOLEAN DEFAULT FALSE;
       ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS is_default BOOLEAN DEFAULT FALSE;
       ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS token_limit INT DEFAULT 0;
+      ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS monthly_price NUMERIC(10, 2) DEFAULT 0;
+      ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS annual_price NUMERIC(10, 2) DEFAULT 0;
     `);
   } catch (err: any) {
     console.warn('Notice ensuring subscription_plans schema:', err.message);
@@ -149,7 +151,9 @@ export async function GET() {
   try {
     if (client) {
       await ensureSchema(client);
-      const res = await client.query('SELECT * FROM subscription_plans ORDER BY monthly_price_dollars ASC, monthly_price ASC');
+      const res = await client.query('SELECT * FROM subscription_plans');
+      // Sorted here, not in SQL, so an older table without one of the price columns never errors.
+      if (res.rows) res.rows.sort((x: any, y: any) => Number(x.monthly_price_dollars ?? x.monthly_price ?? 0) - Number(y.monthly_price_dollars ?? y.monthly_price ?? 0));
       if (res.rows && res.rows.length > 0) {
         const plans = res.rows.map((r: any) => ({
           id: r.id,
