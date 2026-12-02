@@ -431,7 +431,7 @@ export default function Sidebar() {
       if (tokRes.status === 'fulfilled' && tokRes.value.ok) {
         const tData = await tokRes.value.json();
         const rawTok = tData.tokenBalance ?? tData.token_balance ?? tData.balance ?? tData.tokens;
-        const numTok = Number(rawTok);
+        const numTok = rawTok === undefined || rawTok === null ? NaN : Number(rawTok);
         if (!isNaN(numTok)) setTokenBalance(numTok);
         if (tData.tokenSymbol) setTokenSymbol(tData.tokenSymbol);
         if (tData.tokenIcon) setTokenIcon(tData.tokenIcon);
@@ -440,7 +440,8 @@ export default function Sidebar() {
       if (walRes.status === 'fulfilled' && walRes.value.ok) {
         const wData = await walRes.value.json();
         const rawWal = wData.wallet_balance ?? wData.walletBalance ?? wData.balance ?? wData.user?.wallet_balance;
-        const numWal = parseFloat(String(rawWal ?? 0));
+        // Only replace the shown balance when the response really carries one (an error body must not blank it to 0).
+        const numWal = rawWal === undefined || rawWal === null ? NaN : parseFloat(String(rawWal));
         if (!isNaN(numWal)) setWalletBalance(numWal);
         const curr = (wData.currency || wData.settings?.currency || 'USD').toUpperCase();
         setWalletCurrency(curr);
@@ -584,7 +585,9 @@ export default function Sidebar() {
       fetchBalancesAndTelemetry();
     };
     const handleTokensUpdate = (e?: any) => {
-      if (e?.detail) {
+      const me = String(getCurrentUser()?.email || '').toLowerCase();
+      const target = String(e?.detail?.email || '').toLowerCase();
+      if (e?.detail && (!target || target === me)) {
         const b = e.detail.token_balance ?? e.detail.tokenBalance ?? e.detail.balance;
         if (b !== undefined && b !== null) {
           const parsed = Number(b);

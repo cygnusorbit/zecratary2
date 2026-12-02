@@ -135,6 +135,15 @@ export async function POST(req: NextRequest) {
       try { dbUser = await findUserByEmail(email); } catch (_) {}
       const jsonUser = findJsonUser(email);
       if (adminVerified) {
+        // The administrator may have signed in without a row in this database (new or freshly switched engine).
+        // Create it once so tokens and wallet have an account to live on; failures never block the login.
+        if (!dbUser) {
+          try {
+            const adminId = (jsonUser && jsonUser.id) || 'usr_admin_1';
+            await createUser({ id: adminId, email, name: (jsonUser && jsonUser.name) || 'System Administrator', role: 'admin', plan: (jsonUser && (jsonUser.subscriptionPlan || jsonUser.subscription_plan)) || 'nutrition-pro-annual', passwordHash: null });
+            dbUser = await findUserByEmail(email);
+          } catch (e) { console.warn('[login] could not create the admin account row:', (e as any)?.message || e); }
+        }
         enforcedUser = dbUser ? toPublicUser(dbUser) : (jsonUser || { id: 'usr_admin_1', name: 'System Administrator', email, subscriptionPlan: 'nutrition-pro-annual', createdAt: new Date().toISOString() });
       } else {
         let ok = false;
