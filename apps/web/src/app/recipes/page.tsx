@@ -1052,7 +1052,7 @@ export default function RecipesPage() {
 
   return (
     <div 
-      className="max-w-6xl mx-auto space-y-6 pb-24 px-4 font-sans transition-colors duration-200" 
+      className="w-full max-w-full px-4 sm:px-6 lg:px-8 xl:px-10 space-y-6 pb-24 pt-2 font-sans transition-colors duration-200" 
       style={{ color: 'var(--color-text)' }}
       onClick={() => setOpenDropdown(null)}
       data-lpignore="true"
@@ -1492,8 +1492,16 @@ export default function RecipesPage() {
 
       {/* Grid */}
       {loading ? (
-        <div className="text-xs py-12 text-center" style={{ color: 'var(--color-text-secondary)' }}>
-          {t('loadingRecipes', 'Loading recipes...')}
+        <div className={`grid ${GRID_CONFIG[gridMode].colsClass} gap-4 sm:gap-5`} aria-label={t('loadingRecipes', 'Loading recipes...')}>
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <div key={i} className="border rounded-2xl overflow-hidden animate-pulse" style={{ backgroundColor: 'var(--color-card)', borderColor: 'var(--color-border)' }}>
+              <div className={`${GRID_CONFIG[gridMode].imgHeight} w-full`} style={{ backgroundColor: 'var(--color-inner-dark)' }} />
+              <div className="p-4 space-y-2">
+                <div className="h-3 w-3/4 rounded" style={{ backgroundColor: 'var(--color-border)' }} />
+                <div className="h-3 w-1/2 rounded" style={{ backgroundColor: 'var(--color-border)' }} />
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
         <div className={`grid ${GRID_CONFIG[gridMode].colsClass} gap-4 sm:gap-5`}>

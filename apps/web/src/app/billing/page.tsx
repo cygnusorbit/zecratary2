@@ -564,7 +564,7 @@ export default function BillingPage() {
           role="region"
           aria-label={t('subscriptionOverviewTab', 'Subscription Overview')}
           data-lpignore="true"
-          className="p-6 sm:p-8 rounded-3xl border shadow-xl space-y-6"
+          className={`p-6 sm:p-8 rounded-3xl border shadow-xl space-y-6 ${loading ? 'animate-pulse pointer-events-none [&_*]:invisible' : ''}`}
           style={{
             backgroundColor: 'var(--color-card, #0f172a)',
             borderColor: 'var(--color-border, #1e293b)'

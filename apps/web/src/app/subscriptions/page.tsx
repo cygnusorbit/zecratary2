@@ -1633,7 +1633,9 @@ export default function SubscriptionsPage() {
             </div>
           </div>
 
-          {paginatedTransactions.length === 0 ? (
+          {loading && paginatedTransactions.length === 0 ? (
+            <div className="h-28 rounded-2xl border animate-pulse" style={{ backgroundColor: 'var(--color-inner-dark, #070b13)', borderColor: 'var(--color-border, #1e293b)' }} />
+          ) : paginatedTransactions.length === 0 ? (
             <div 
               className="p-8 rounded-2xl border text-center space-y-2"
               style={{

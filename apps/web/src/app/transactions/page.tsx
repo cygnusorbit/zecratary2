@@ -154,7 +154,7 @@ function TransactionsContent() {
 
   // Token Tab State
   const [tokenTransactions, setTokenTransactions] = useState<UserTokenTransaction[]>([]);
-  const [tokenLoading, setTokenLoading] = useState(false);
+  const [tokenLoading, setTokenLoading] = useState(true);
   const [tokenSearch, setTokenSearch] = useState('');
   const [debouncedTokenSearch, setDebouncedTokenSearch] = useState('');
   const [tokenTypeFilter, setTokenTypeFilter] = useState('all');
@@ -988,7 +988,7 @@ function TransactionsContent() {
                 <ArrowDownLeft className="h-4 w-4 text-red-500" />
               </div>
               <div className="text-2xl font-black font-mono text-red-400">
-                <span suppressHydrationWarning>-{tokenSummaryStats.totalDeducted.toLocaleString()}</span> <span className="text-xs text-amber-500">{tokenIdentity.tokenSymbol}</span>
+                {tokenLoading ? <span className="inline-block h-6 w-16 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : <span suppressHydrationWarning>-{tokenSummaryStats.totalDeducted.toLocaleString()}</span>} <span className="text-xs text-amber-500">{tokenIdentity.tokenSymbol}</span>
               </div>
               <p className="text-[10px] opacity-60">Debited on AI operations</p>
             </div>
@@ -999,7 +999,7 @@ function TransactionsContent() {
                 <ArrowUpRight className="h-4 w-4 text-emerald-500" />
               </div>
               <div className="text-2xl font-black font-mono text-emerald-400">
-                <span suppressHydrationWarning>+{tokenSummaryStats.totalGranted.toLocaleString()}</span> <span className="text-xs text-amber-500">{tokenIdentity.tokenSymbol}</span>
+                {tokenLoading ? <span className="inline-block h-6 w-16 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : <span suppressHydrationWarning>+{tokenSummaryStats.totalGranted.toLocaleString()}</span>} <span className="text-xs text-amber-500">{tokenIdentity.tokenSymbol}</span>
               </div>
               <p className="text-[10px] opacity-60">From plans, grants & packages</p>
             </div>

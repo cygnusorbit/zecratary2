@@ -199,7 +199,7 @@ function SocialLoginSettingContent() {
   const appleCallbackUrl = `${computedOrigin}/api/auth/callback/apple`;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-12">
+    <div className="w-full max-w-full px-4 sm:px-6 lg:px-8 xl:px-10 space-y-6 pb-24 pt-2">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

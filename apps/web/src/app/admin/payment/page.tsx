@@ -620,7 +620,7 @@ export default function AdminPaymentPage() {
 
   return (
     <div 
-      className="max-w-7xl mx-auto space-y-6 pb-24 px-4 font-sans transition-colors duration-200"
+      className="w-full max-w-full px-4 sm:px-6 lg:px-8 xl:px-10 space-y-6 pb-24 pt-2 font-sans transition-colors duration-200"
       style={{ color: 'var(--color-text)' }}
     >
       {/* Top Header & Telemetry Badges */}

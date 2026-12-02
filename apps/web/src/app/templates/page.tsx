@@ -1132,6 +1132,8 @@ export default function TemplatesPage() {
                 })}
               </div>
             </div>
+          ) : loading ? (
+            <div className="h-64 rounded-3xl border animate-pulse" style={{ backgroundColor: 'var(--color-inner-dark)', borderColor: 'var(--color-border)' }} />
           ) : (
             <div className="p-12 text-center text-xs opacity-50 border rounded-3xl" style={{ borderColor: 'var(--color-border)' }}>
               {t('noBlueprintsFound', 'No Blueprints Found')}

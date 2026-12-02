@@ -360,13 +360,20 @@ export default function ChefChatPage() {
   const [activeTopicTitle, setActiveTopicTitle] = useState<string>('Standard Wizard');
   const [wizardQuestionsList, setWizardQuestionsList] = useState<any[]>([]);
   const [resultDisplayMode, setResultDisplayMode] = useState<'card' | 'compact' | 'detailed'>('card');
-  const [activeAiModel, setActiveAiModel] = useState<string>('gemini-2.0-flash');
+  const [activeAiModel, setActiveAiModel] = useState<string>('');
   const [strictDietEnforcement, setStrictDietEnforcement] = useState<boolean>(false);
   const [filterWordsList, setFilterWordsList] = useState<string[]>([]);
   const [enablePantryContext, setEnablePantryContext] = useState<boolean>(true);
   const [maxPlanDays, setMaxPlanDays] = useState<number>(7);
   const [recommendedRecipeUrls, setRecommendedRecipeUrls] = useState<string[]>([]);
   const [prefsReady, setPrefsReady] = useState<boolean>(false);
+  const [chatReady, setChatReady] = useState<boolean>(false);
+  const [settingsReady, setSettingsReady] = useState<boolean>(false);
+  const [revealFallback, setRevealFallback] = useState<boolean>(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setRevealFallback(true), 2500);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Voice Interaction State
   const [enableVoiceInteraction, setEnableVoiceInteraction] = useState<boolean>(true);
@@ -587,6 +594,7 @@ export default function ChefChatPage() {
         }
       }
     } catch (_) {}
+    setChatReady(true);
   }, []);
 
   const saveCurrentSessionToDb = useCallback(async (msgs: ChatMessage[]) => {
@@ -1542,7 +1550,7 @@ export default function ChefChatPage() {
     loadActiveChat(user);
     loadUserPreferences(user).finally(() => setPrefsReady(true));
     loadUserSavedRecipes(user);
-    fetchTelemetry();
+    fetchTelemetry().finally(() => setSettingsReady(true));
     fetchChatHistory(1, 'all');
 
     const handleSync = () => {
@@ -1883,7 +1891,8 @@ export default function ChefChatPage() {
       style={{ 
         boxSizing: 'border-box',
         color: 'var(--color-text)',
-        transition: 'background-color 200ms ease, color 200ms ease, border-color 200ms ease'
+        opacity: (revealFallback || (chatReady && settingsReady && prefsReady && balanceLoaded)) ? 1 : 0,
+        transition: 'opacity 150ms ease, background-color 200ms ease, color 200ms ease, border-color 200ms ease'
       }}
     >
       {toastMessage && (
@@ -1956,7 +1965,7 @@ export default function ChefChatPage() {
               title="Active Model configured in /admin/ai-settings"
             >
               <Cpu className="h-3.5 w-3.5 text-orange-400" />
-              <span className="font-mono">{activeAiModel}</span>
+              <span className="font-mono">{activeAiModel || (settingsReady ? '—' : null) || <span className="inline-block h-3 w-24 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} />}</span>
             </div>
 
             {/* FREE TOKEN MODE BADGE */}
@@ -2024,7 +2033,10 @@ export default function ChefChatPage() {
 
         {/* USER DIETARY PREFERENCES PILLS */}
         <div className="flex flex-wrap items-center gap-2 text-xs pt-1 animate-in fade-in">
-          {recommendedRecipeUrls.length > 0 && (
+          {!settingsReady && (
+            <span className="inline-block h-6 w-32 rounded-full animate-pulse" style={{ backgroundColor: 'var(--color-border)' }} />
+          )}
+          {settingsReady && recommendedRecipeUrls.length > 0 && (
             <span 
               className="border px-3 py-1 rounded-full font-medium flex items-center gap-1.5 shadow-sm transition hover:opacity-90"
               style={{
@@ -2124,7 +2136,9 @@ export default function ChefChatPage() {
 
       {/* MAIN CONVERSATION STREAM */}
       <div className="flex-1 overflow-y-auto space-y-5 pr-1.5 custom-scrollbar w-full">
-        {messages.length === 0 ? (
+        {messages.length === 0 && !chatReady ? (
+          <div className="max-w-4xl mx-auto py-12"><div className="h-40 rounded-3xl border animate-pulse" style={{ backgroundColor: 'var(--color-inner-dark)', borderColor: 'var(--color-border)' }} /></div>
+        ) : messages.length === 0 ? (
           <div className="text-center my-auto py-12 space-y-6 max-w-4xl mx-auto">
             <div 
               className="w-16 h-16 rounded-3xl flex items-center justify-center mx-auto border shadow-lg"
@@ -2176,7 +2190,7 @@ export default function ChefChatPage() {
                 </button>
               )}
 
-              {activeQuestionnaireSections.map((sec) => (
+              {settingsReady && activeQuestionnaireSections.map((sec) => (
                 <button
                   key={sec.id}
                   type="button"
@@ -2956,7 +2970,7 @@ export default function ChefChatPage() {
       )}
 
       {/* TOPIC LAUNCHER CHIPS */}
-      {wizardStep === null && activeQuestionnaireSections.length > 0 && (
+      {settingsReady && wizardStep === null && activeQuestionnaireSections.length > 0 && (
         <div className="flex items-center gap-2 overflow-x-auto py-1 px-1 custom-scrollbar shrink-0 w-full">
           <span className="text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1" style={{ color: 'var(--color-text-secondary)' }}>
             <Sparkles className="h-3 w-3" style={{ color: 'var(--color-primary)' }} /> Questionnaires:
@@ -3023,7 +3037,7 @@ export default function ChefChatPage() {
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-          placeholder={isListening ? "Listening to your voice..." : `${t('askPromptPlaceholder', 'Ask recipes, cooking tips, or meal plan requests...')} (${isTokenEnabled && chefCost > 0 ? `${chefCost} ${tokenSymbol}` : t('freeBadge', 'Free')})`}
+          placeholder={isListening ? "Listening to your voice..." : `${t('askPromptPlaceholder', 'Ask recipes, cooking tips, or meal plan requests...')} ${balanceLoaded ? `(${isTokenEnabled && chefCost > 0 ? `${chefCost} ${tokenSymbol}` : t('freeBadge', 'Free')})` : ''}`}
           className="bg-transparent border-none text-sm px-2 flex-1 outline-none font-normal"
           style={{ color: 'var(--color-text)' }}
         />
@@ -3038,7 +3052,7 @@ export default function ChefChatPage() {
             }}
             title={isTokenEnabled && chefCost > 0 ? `Each prompt costs ${chefCost} ${tokenName}` : 'Bypass token consumption'}
           >
-            {isTokenEnabled && chefCost > 0 ? `${chefCost} ${tokenSymbol}` : t('freeBadge', 'Free')}
+            {!balanceLoaded ? <span className="inline-block h-3 w-8 rounded animate-pulse align-middle" style={{ backgroundColor: 'var(--color-border)' }} /> : (isTokenEnabled && chefCost > 0 ? `${chefCost} ${tokenSymbol}` : t('freeBadge', 'Free'))}
           </span>
 
           <button
