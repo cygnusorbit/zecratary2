@@ -87,28 +87,6 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Fallback from token_transactions if the telemetry table is still empty (kept from previous behaviour).
-    const totalRequests = points.reduce((acc, p) => acc + p.requests, 0);
-    if (totalRequests === 0) {
-      try {
-        const txRows: any[] = await query(`
-          SELECT COUNT(*) as cnt, COALESCE(SUM(amount), 0) as tot
-          FROM token_transactions
-          WHERE type LIKE 'usage_%'
-        `);
-        if (txRows.length > 0 && parseInt(txRows[0].cnt, 10) > 0) {
-          const count = parseInt(txRows[0].cnt, 10);
-          const lastPoint = points[points.length - 1];
-          if (lastPoint) {
-            lastPoint.requests = count;
-            lastPoint.promptTokens = count * 350;
-            lastPoint.completionTokens = count * 180;
-            lastPoint.cost = parseFloat(((lastPoint.promptTokens * 0.075 + lastPoint.completionTokens * 0.3) / 1000000).toFixed(4));
-          }
-        }
-      } catch (_) {}
-    }
-
     return NextResponse.json({
       success: true,
       timeframe,

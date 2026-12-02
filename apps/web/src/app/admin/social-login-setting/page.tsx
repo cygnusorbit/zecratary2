@@ -10,6 +10,7 @@ import {
 import { useTranslation } from '@/components/LanguageProvider';
 import { applyThemeToDocument } from '@/lib/themeConfig';
 
+import SecretInput from '@/components/SecretInput';
 interface SocialSettingsState {
   googleEnabled: boolean;
   googleClientId: string;
@@ -326,7 +327,7 @@ function SocialLoginSettingContent() {
               {t('clientSecretLabel', 'Client Secret')}
             </label>
             <div className="relative">
-              <input 
+              <SecretInput 
                 type={showSecrets['google'] ? 'text' : 'password'}
                 autoComplete="new-password"
                 data-lpignore="true"
@@ -482,7 +483,7 @@ function SocialLoginSettingContent() {
               {t('facebookAppSecretLabel', 'Facebook App Secret')}
             </label>
             <div className="relative">
-              <input 
+              <SecretInput 
                 type={showSecrets['fb'] ? 'text' : 'password'}
                 autoComplete="new-password"
                 data-lpignore="true"

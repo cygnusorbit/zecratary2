@@ -99,6 +99,13 @@ export async function GET(req: NextRequest) {
 
     if (!isAdminRequest(req)) settings = publicSettingsView(settings);
 
+    // The translation dictionary is ~350 KB and is served by /api/admin/languages; sending it with every settings
+    // read slowed every page. Saves merge into the stored config, so leaving it out here never deletes it.
+    if (settings && typeof settings === 'object' && 'translations' in settings && new URL(req.url).searchParams.get('includeTranslations') !== '1') {
+      settings = { ...settings };
+      delete (settings as any).translations;
+    }
+
     return secureJson({ success: true, settings }, {
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate'

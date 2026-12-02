@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { LEGACY_COOKIES, SESSION_COOKIE } from '@/lib/session';
 
 
 // Module-scoped type-safe database row extractors (unexported to prevent Next.js TS2344)
@@ -21,15 +22,8 @@ export async function POST() {
     message: 'Logged out successfully'
   });
 
-  const cookieKeys = [
-    'zecratary_session',
-    'zecratary_current_user',
-    'zecratary_auth_session',
-    'currentUser',
-    'user',
-    'token',
-    'zecratary_sid'
-  ];
+  // Every cookie this app has ever set, expired with the same Path (/) it was set with.
+  const cookieKeys = [...LEGACY_COOKIES, SESSION_COOKIE, 'zecratary_oauth_state'];
 
   cookieKeys.forEach(k => {
     response.cookies.set({

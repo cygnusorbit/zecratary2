@@ -531,7 +531,8 @@ export async function applyWalletDelta(userId: string | null | undefined, email:
         const cur = Number(before[0].wallet_balance || 0);
         if (cur + d < 0) return { ok: false, exists: true, insufficient: true, newBalance: cur };
         await pgQuery(
-          `UPDATE users SET wallet_balance = COALESCE(wallet_balance, 0) + $1, balance = COALESCE(wallet_balance, 0) + $1, updated_at = NOW()
+          // MySQL applies SET assignments left to right, so `balance = wallet_balance` already sees the new wallet value.
+          `UPDATE users SET wallet_balance = COALESCE(wallet_balance, 0) + $1, balance = wallet_balance, updated_at = NOW()
            WHERE ${where} AND ${guard}`,
           [d, uid, mail]
         );

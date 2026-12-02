@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '@/components/LanguageProvider';
 
+import SecretInput from '@/components/SecretInput';
 export interface LocalhostStorageConfig {
   recipesJsonDir: string;
   uploadDir: string;
@@ -999,7 +1000,7 @@ export default function AdminStoragePage() {
                   {tr('storageSupabaseSecretKeyLabel', 'Secret Access Key')} *
                 </label>
                 <div className="relative">
-                  <input
+                  <SecretInput
                     type={showSecretKey ? 'text' : 'password'}
                     autoComplete="new-password"
                     data-lpignore="true"

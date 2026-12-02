@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { sessionIdentity } from '@/lib/session';
 import { query } from '@/lib/db';
 import { getUserTokenUsage } from '@/lib/tokenUsage';
 
@@ -26,14 +27,8 @@ export async function GET(req: NextRequest) {
     let userId = searchParams.get('userId');
 
     if (!userId && !email) {
-      const cookieHeader = req.cookies.get('zecratary_session')?.value;
-      if (cookieHeader) {
-        try {
-          const parsed = JSON.parse(decodeURIComponent(cookieHeader));
-          userId = parsed.id;
-          email = parsed.email?.toLowerCase().trim();
-        } catch (_) {}
-      }
+      const sid = sessionIdentity(req);
+      if (sid) { userId = sid.id; email = sid.email; }
     }
 
     let userRow: any = null;

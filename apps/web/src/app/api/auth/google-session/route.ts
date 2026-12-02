@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isAuthEnforced } from '@/lib/session';
+import { isAuthEnforced, expireLegacyCookies } from '@/lib/session';
 import fs from 'fs';
 import path from 'path';
 
@@ -170,17 +170,7 @@ export async function POST(req: NextRequest) {
       redirectUrl
     });
 
-    const serializedUser = JSON.stringify(finalUser);
-    const cookieKeys = ['zecratary_current_user', 'zecratary_auth_session', 'zecratary_session', 'currentUser'];
-    for (const ck of cookieKeys) {
-      response.cookies.set(ck, serializedUser, {
-        path: '/',
-        httpOnly: false,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 86400 * 7
-      });
-    }
+    expireLegacyCookies(response);
 
     return response;
   } catch (err: any) {

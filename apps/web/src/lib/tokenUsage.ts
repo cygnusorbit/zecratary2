@@ -1,4 +1,4 @@
-import { query } from '@/lib/db';
+import { query, getDatabaseDialect } from '@/lib/db';
 
 export interface TokenUsageResult {
   promptTokens: number;
@@ -6,6 +6,42 @@ export interface TokenUsageResult {
   totalTokens: number;
   requestCount: number;
   monthlyLimit?: number;
+}
+
+let usageColumnsReadyFor: string | null = null;
+
+async function ensureUsageColumns(): Promise<void> {
+  const dialect = getDatabaseDialect();
+  if (usageColumnsReadyFor === dialect) return;
+  if (dialect === 'mysql') {
+    const cols: Array<[string, string]> = [
+      ['prompt_tokens', 'INT DEFAULT 0'],
+      ['completion_tokens', 'INT DEFAULT 0'],
+      ['total_tokens', 'INT DEFAULT 0'],
+      ['request_count', 'INT DEFAULT 0'],
+      ['token_usage', 'LONGTEXT NULL']
+    ];
+    for (const [col, ddl] of cols) {
+      try {
+        const found: any[] = await query(
+          'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = $1 AND COLUMN_NAME = $2',
+          ['users', col]
+        );
+        if (!Array.isArray(found) || found.length === 0) {
+          await query('ALTER TABLE `users` ADD COLUMN `' + col + '` ' + ddl);
+        }
+      } catch (_) {}
+    }
+  } else {
+    await query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS prompt_tokens INTEGER DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS completion_tokens INTEGER DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS total_tokens INTEGER DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS request_count INTEGER DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS token_usage JSONB DEFAULT '{}'::jsonb;
+    `);
+  }
+  usageColumnsReadyFor = dialect;
 }
 
 export async function recordTokenUsage({
@@ -28,14 +64,8 @@ export async function recordTokenUsage({
     const cTokens = Math.max(1, Math.round(Number(completionTokens) || 0));
     const addTotal = pTokens + cTokens;
 
-    // 1. Ensure columns exist on PostgreSQL users table
-    await query(`
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS prompt_tokens INTEGER DEFAULT 0;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS completion_tokens INTEGER DEFAULT 0;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS total_tokens INTEGER DEFAULT 0;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS request_count INTEGER DEFAULT 0;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS token_usage JSONB DEFAULT '{}'::jsonb;
-    `);
+    // 1. Ensure the usage columns exist on the users table (once per database engine)
+    await ensureUsageColumns();
 
     // 2. Resolve User Identifier
     let userRow: any = null;
@@ -74,7 +104,7 @@ export async function recordTokenUsage({
         completion_tokens = $2,
         total_tokens = $3,
         request_count = $4,
-        token_usage = $5::jsonb,
+        token_usage = $5${getDatabaseDialect() === 'mysql' ? '' : '::jsonb'},
         updated_at = NOW()
       WHERE id = $6
     `, [newPrompt, newCompletion, newTotal, newReqCount, JSON.stringify(tokenUsageObj), userRow.id]);

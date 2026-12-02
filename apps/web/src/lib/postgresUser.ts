@@ -33,11 +33,16 @@ export function getPostgresPool(): Pool | null {
 
 export async function syncUserToPostgres(user: any): Promise<any> {
   let resolvedUser = { ...user };
-  const p = getPostgresPool();
+  // The user row goes into the ACTIVE database (PostgreSQL or MySQL) through the shared adapter, so the account that
+  // holds the token and wallet balances exists whichever engine is in use.
+  const dbLib: any = await import('@/lib/db').catch(() => null);
+  const isMysql = !!dbLib && dbLib.getDatabaseDialect() === 'mysql';
+  const hasConnection = isMysql ? Boolean(process.env.MYSQL_URL || process.env.DATABASE_URL) : getPostgresPool() !== null;
 
-  if (p) {
+  if (dbLib && hasConnection) {
+    const query = dbLib.query;
     try {
-      await p.query(`
+      await query(`
         CREATE TABLE IF NOT EXISTS users (
           id VARCHAR(255) PRIMARY KEY,
           name VARCHAR(255),
@@ -50,7 +55,7 @@ export async function syncUserToPostgres(user: any): Promise<any> {
           provider VARCHAR(50) DEFAULT 'credentials',
           created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-        );
+        )
       `);
 
       const alterQueries = [
@@ -59,36 +64,36 @@ export async function syncUserToPostgres(user: any): Promise<any> {
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(50) DEFAULT 'user'",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS provider VARCHAR(50) DEFAULT 'credentials'",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_plan VARCHAR(100) DEFAULT 'taster'",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS balance DECIMAL(10,2) DEFAULT 0",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP"
       ];
       for (const q of alterQueries) {
-        try { await p.query(q); } catch (_) {}
+        try { await query(q); } catch (_) {}
       }
+      // token_balance / wallet_balance columns are owned by the token service
+      try { const ts: any = await import('@/lib/tokenService'); await ts.initTokenTables(); } catch (_) {}
 
       const email = user.email.toLowerCase().trim();
-      const existing = await p.query(
-        'SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
-        [email]
-      );
+      const existing: any[] = await query('SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [email]);
 
-      if (existing.rows && existing.rows.length > 0) {
-        const row = existing.rows[0];
-        const updatedRes = await p.query(
-          `UPDATE users SET 
+      if (existing.length > 0) {
+        const row = existing[0];
+        await query(
+          `UPDATE users SET
             name = COALESCE($1, name),
             picture = COALESCE($2, picture),
             avatar = COALESCE($2, avatar),
             provider = COALESCE(provider, 'google'),
             updated_at = CURRENT_TIMESTAMP
-          WHERE LOWER(email) = LOWER($3)
-          RETURNING *`,
+          WHERE LOWER(email) = LOWER($3)`,
           [
-            user.name || row.name, 
-            user.picture || row.picture || row.avatar, 
+            user.name || row.name,
+            user.picture || row.picture || row.avatar,
             email
           ]
         );
-        const ur = updatedRes.rows[0] || row;
+        const refreshed: any[] = await query('SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [email]);
+        const ur = refreshed[0] || row;
         resolvedUser = {
           id: ur.id,
           name: ur.name,
@@ -100,20 +105,24 @@ export async function syncUserToPostgres(user: any): Promise<any> {
           createdAt: ur.created_at || user.createdAt
         };
       } else {
-        const insertRes = await p.query(
-          `INSERT INTO users (id, name, email, role, picture, avatar, subscription_plan, provider, created_at, updated_at)
-          VALUES ($1, $2, $3, $4, $5, $5, $6, 'google', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-          RETURNING *`,
+        // A new account starts with the configured starting tokens and an empty wallet on either engine.
+        let startingTokens = 100;
+        try { const ts: any = await import('@/lib/tokenService'); startingTokens = await ts.getStartingTokenBalance(); } catch (_) {}
+        await query(
+          `INSERT INTO users (id, name, email, role, picture, avatar, subscription_plan, provider, token_balance, wallet_balance, balance, created_at, updated_at)
+          VALUES ($1, $2, $3, $4, $5, $5, $6, 'google', $7, 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
           [
             user.id,
             user.name,
             email,
             user.role || 'user',
             user.picture || '',
-            user.subscriptionPlan || 'taster'
+            user.subscriptionPlan || 'taster',
+            startingTokens
           ]
         );
-        const nr = insertRes.rows[0];
+        const created: any[] = await query('SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [email]);
+        const nr = created[0];
         if (nr) {
           resolvedUser = {
             id: nr.id,
@@ -128,7 +137,7 @@ export async function syncUserToPostgres(user: any): Promise<any> {
         }
       }
     } catch (dbErr) {
-      console.error('[PostgreSQL] Failed to sync user to PostgreSQL:', dbErr);
+      console.error('[Users] Failed to sync user to the active database:', dbErr);
     }
   }
 

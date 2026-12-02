@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasDatabaseConnection, getAdapterClient } from '@/lib/db';
 import fs from 'fs';
 import path from 'path';
 
@@ -27,22 +28,9 @@ function getStorePaths(): string[] {
   ];
 }
 
+// Runs on the active database (PostgreSQL or MySQL) through the shared adapter.
 async function getPostgresPool() {
-  const connStr = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
-  if (!connStr) return null;
-  try {
-    const { Pool } = await import('pg');
-    const requiresSsl = connStr.includes('sslmode=require') || 
-                        connStr.includes('neon.tech') || 
-                        connStr.includes('supabase.co') || 
-                        process.env.NODE_ENV === 'production';
-    return new Pool({
-      connectionString: connStr,
-      ssl: requiresSsl ? { rejectUnauthorized: false } : false
-    });
-  } catch (_) {
-    return null;
-  }
+  return hasDatabaseConnection() ? getAdapterClient() : null;
 }
 
 export async function GET() {

@@ -482,22 +482,6 @@ function TransactionsContent() {
       } catch (_) {}
     }
 
-    if (!active && typeof document !== 'undefined') {
-      const authKeys = ['zecratary_session', 'zecratary_current_user', 'currentUser'];
-      for (const k of authKeys) {
-        const match = document.cookie.match(new RegExp('(?:^|;\\s*)' + k + '=([^;]+)'));
-        if (match && match[1]) {
-          try {
-            const parsed = JSON.parse(decodeURIComponent(match[1]));
-            if (parsed?.email || parsed?.id) {
-              active = parsed;
-              break;
-            }
-          } catch (_) {}
-        }
-      }
-    }
-
     if (!active) {
       router.replace('/login');
       return;

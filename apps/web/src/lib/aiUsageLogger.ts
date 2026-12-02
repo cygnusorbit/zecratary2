@@ -59,3 +59,40 @@ export async function logAiUsageTelemetry(params: LogAiUsageParams) {
     return { success: false, error: err };
   }
 }
+
+
+// Reads the token counts a provider reports for one call. Gemini: usageMetadata (thinking tokens are billed as output).
+// OpenAI: usage. Returns null when the response carries no usage figures, so nothing is ever invented.
+export function extractAiUsage(provider: string, data: any): { promptTokens: number; completionTokens: number } | null {
+  try {
+    if ((provider || '').toLowerCase() === 'gemini') {
+      const u = data?.usageMetadata;
+      if (!u || typeof u.promptTokenCount !== 'number') return null;
+      return {
+        promptTokens: Number(u.promptTokenCount) || 0,
+        completionTokens: (Number(u.candidatesTokenCount) || 0) + (Number(u.thoughtsTokenCount) || 0) + (Number(u.toolUsePromptTokenCount) || 0),
+      };
+    }
+    const u = data?.usage;
+    if (!u || typeof u.prompt_tokens !== 'number') return null;
+    return { promptTokens: Number(u.prompt_tokens) || 0, completionTokens: Number(u.completion_tokens) || 0 };
+  } catch (_) {
+    return null;
+  }
+}
+
+// Fire-and-forget: records one real call. Never throws and never delays the reply.
+export function recordAiCall(opts: { provider: string; model: string; data: any; source: string; startedAt: number; userId?: string | null; userEmail?: string | null }): void {
+  const usage = extractAiUsage(opts.provider, opts.data);
+  if (!usage) return;
+  void logAiUsageTelemetry({
+    provider: opts.provider,
+    model: opts.model,
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    latencyMs: Date.now() - opts.startedAt,
+    source: opts.source,
+    userId: opts.userId || null,
+    userEmail: opts.userEmail || null,
+  }).catch(() => {});
+}

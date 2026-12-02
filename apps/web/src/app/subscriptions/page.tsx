@@ -286,7 +286,7 @@ export default function SubscriptionsPage() {
       tokensAnnual,
       trialBadge: plan.trialBadge || plan.trial_badge || (isFree ? 'Free Forever' : undefined),
       monthlyBadge: plan.monthlyBadge || plan.monthly_badge || (plan.popular ? 'Popular' : undefined),
-      annualBadge: plan.annualBadge || plan.annual_badge || 'Save ~20%',
+      annualBadge: plan.annualBadge || plan.annual_badge || '',
       description_monthly: plan.description_monthly || plan.descriptionMonthly || plan.description || '',
       description_annual: plan.description_annual || plan.descriptionAnnual || plan.description || plan.description_monthly || '',
       features: parsePlanFeatures(plan.featuresText || plan.features),
@@ -639,6 +639,17 @@ export default function SubscriptionsPage() {
       window.removeEventListener('zecratary_theme_changed', handleDebouncedSync);
     };
   }, [router, fetchTokenSetting]);
+
+  // Biggest real saving of annual over 12 monthly payments across the paid plans (0 hides the badge)
+  const annualSavingsPct = useMemo(() => {
+    let best = 0;
+    for (const p of plans || []) {
+      const m = Number(p.monthly_price_dollars || 0) * 12;
+      const a = Number(p.annual_price_dollars || 0);
+      if (m > 0 && a > 0 && a < m) best = Math.max(best, Math.round(((m - a) / m) * 100));
+    }
+    return best;
+  }, [plans]);
 
   const activeUserSlug = useMemo(() => {
     return cleanSlug(currentUser?.subscription_plan || (currentUser as any)?.subscriptionPlan || activeTransaction?.plan_slug || 'taster');
@@ -1260,9 +1271,11 @@ export default function SubscriptionsPage() {
                 }}
               >
                 <span>{t('annualBilling', 'Annual Billing')}</span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  {t('saveDiscountBadge', 'Save ~20%')}
-                </span>
+                {annualSavingsPct > 0 && (
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    {t('saveDiscountBadge', 'Save ~{pct}%').replace('{pct}', String(annualSavingsPct)).replace('~20%', '~' + annualSavingsPct + '%')}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -1349,7 +1362,12 @@ export default function SubscriptionsPage() {
                 const price = billingInterval === 'annual' ? plan.annual_price_dollars : plan.monthly_price_dollars;
                 const badge = isPlanFree 
                   ? plan.trialBadge 
-                  : (billingInterval === 'annual' ? plan.annualBadge : plan.monthlyBadge);
+                  : (billingInterval === 'annual'
+                      ? (plan.annualBadge || (() => {
+                          const m = Number(plan.monthly_price_dollars || 0) * 12, a = Number(plan.annual_price_dollars || 0);
+                          return m > 0 && a > 0 && a < m ? `Save ~${Math.round(((m - a) / m) * 100)}%` : '';
+                        })())
+                      : plan.monthlyBadge);
                 const featuresList = parsePlanFeatures(plan.features);
 
                 const tokenQuota = billingInterval === 'annual'

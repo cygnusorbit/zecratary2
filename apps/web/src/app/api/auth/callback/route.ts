@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
+import { expireLegacyCookies } from '@/lib/session';
 import fs from 'fs';
 import path from 'path';
 
@@ -142,12 +143,7 @@ export async function GET(req: Request) {
   if (avatar) redirectUrl.searchParams.set('avatar', avatar);
 
   const response = NextResponse.redirect(redirectUrl);
-  response.cookies.set('zecratary_session', encodeURIComponent(JSON.stringify(newUser)), {
-    path: '/',
-    maxAge: 604800,
-    sameSite: 'lax',
-  });
-
+  expireLegacyCookies(response);
   return response;
 }
 

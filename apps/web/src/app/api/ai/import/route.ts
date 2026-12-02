@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { sessionIdentity } from '@/lib/session';
 import { query } from '@/lib/db';
 import { recordTokenUsage } from '@/lib/tokenUsage';
-import { logAiUsageTelemetry } from '@/lib/aiUsageLogger';
-import { getTokenSettings, deductUserTokens } from '@/lib/tokenService';
+import { recordAiCall } from '@/lib/aiUsageLogger';
+import { getTokenSettings, deductUserTokens, getUserTokenBalance } from '@/lib/tokenService';
 import { scrapeRecipeFromUrl } from '@/lib/recipeScraper';
 import { downloadAndSaveImage, downloadAndSaveScrapedImage } from '@/lib/imageDownloader';
 
@@ -75,14 +76,8 @@ export async function POST(req: NextRequest) {
     let userEmail = body.userEmail || body.email;
 
     if (!userId || !userEmail) {
-      const cookieHeader = req.cookies.get('zecratary_session')?.value;
-      if (cookieHeader) {
-        try {
-          const parsed = JSON.parse(decodeURIComponent(cookieHeader));
-          userId = userId || parsed.id;
-          userEmail = userEmail || parsed.email;
-        } catch (_) {}
-      }
+      const sid = sessionIdentity(req);
+      if (sid) { userId = userId || sid.id; userEmail = userEmail || sid.email; }
     }
 
     if (!inputContent) {
@@ -164,6 +159,7 @@ export async function POST(req: NextRequest) {
 
           if (cleanBase64) {
             const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${geminiApiKey}`;
+            const visStarted = Date.now();
             const visionRes = await fetch(endpoint, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -200,6 +196,7 @@ Return ONLY valid JSON matching this schema:
 
             if (visionRes.ok) {
               const vData = await visionRes.json();
+              recordAiCall({ provider: 'gemini', model: String(activeModel), data: vData, source: 'import_photo', startedAt: visStarted, userId, userEmail });
               const textOutput = vData?.candidates?.[0]?.content?.parts?.[0]?.text;
               if (textOutput) {
                 const parsed = JSON.parse(textOutput);
@@ -241,6 +238,7 @@ Return ONLY valid JSON matching this schema:
       if (geminiApiKey) {
         try {
           const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${geminiApiKey}`;
+          const txtStarted = Date.now();
           const gRes = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -274,6 +272,7 @@ Return ONLY valid JSON matching this schema:
 
           if (gRes.ok) {
             const gData = await gRes.json();
+            recordAiCall({ provider: 'gemini', model: String(activeModel), data: gData, source: 'import_text', startedAt: txtStarted, userId, userEmail });
             const textOutput = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
             if (textOutput) {
               const parsed = JSON.parse(textOutput);
@@ -433,12 +432,19 @@ Return ONLY valid JSON matching this schema:
       });
     } catch (_) {}
 
+    // Report what was really charged, and the user's real balance even when nothing was charged.
+    const chargedAmount = Number(deduction?.deducted ?? 0);
+    let remainingAfter: number | null = chargedAmount > 0 && typeof deduction?.currentBalance === 'number' ? deduction.currentBalance : null;
+    if (remainingAfter === null) {
+      try { remainingAfter = await getUserTokenBalance(userId, userEmail); } catch (_) { remainingAfter = null; }
+    }
+
     return NextResponse.json({
       success: true,
       recipe: parsedRecipe,
-      consumedSystemTokens: importCost,
+      consumedSystemTokens: chargedAmount,
       tokenSymbol: tokenSettings.tokenSymbol,
-      remainingBalance: deduction.currentBalance,
+      remainingBalance: remainingAfter,
       activeModel,
       message: `Successfully imported "${parsedRecipe.title}".`
     }, { headers: { 'Cache-Control': 'no-store' } });

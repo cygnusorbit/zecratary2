@@ -1,7 +1,7 @@
 // @ts-nocheck
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { 
   CreditCard, Sparkles, Plus, Trash2, Edit3, Check, RefreshCw, 
@@ -221,6 +221,8 @@ export default function AdminPlansPage() {
 
   // Plan Form State (for Add or Edit)
   const [editingId, setEditingId] = useState<string | null>(null);
+  const editedOnceRef = useRef(false);
+  const plansFromApiRef = useRef(false);
   const [name, setName] = useState('Culinary Pro');
   const [slug, setSlug] = useState('culinary-pro');
   const [badge, setBadge] = useState('Most Popular');
@@ -477,6 +479,7 @@ export default function AdminPlansPage() {
               allowedGateways: Array.isArray(p.allowedGateways || p.allowed_gateways) ? (p.allowedGateways || p.allowed_gateways) : ['stripe', 'paypal', 'manual']
             };
           });
+          plansFromApiRef.current = true;
           setPlans(normalized);
           return;
         }
@@ -598,6 +601,14 @@ export default function AdminPlansPage() {
     setAllowedGateways(plan.allowedGateways || ['stripe', 'paypal', 'manual']);
     setStatus(null);
   };
+
+  // Show a real plan in the editor on first load (instead of a blank template that looks like Culinary Pro with 250,000 tokens)
+  useEffect(() => {
+    if (editedOnceRef.current || !plansFromApiRef.current || plans.length === 0) return;
+    editedOnceRef.current = true;
+    handleEditPlan(plans.find(p => !p.isFree) || plans[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plans]);
 
   const handleResetForm = () => {
     setEditingId(null);
@@ -1542,7 +1553,7 @@ export default function AdminPlansPage() {
                 <div>
                   <label className="block font-bold mb-1" style={{ color: 'var(--color-text)' }}>
                     <span className="flex items-center gap-1.5">
-                      <span>{tr('adminPlansLabelMonthlyTokens', 'Monthly Token Grant')}</span>
+                      <span>{String(tr('adminPlansLabelMonthlyTokens', 'Monthly Token Grant')).replace(/\s*\(?\{symbol\}\)?/g, '')}</span>
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px]" style={{ backgroundColor: 'var(--color-inner-dark)', borderColor: 'var(--color-border)' }}>
                         <DynamicTokenIcon size={12} symbol={tokenSymbol} />
                         <span>{tokenName}</span>
@@ -1567,7 +1578,7 @@ export default function AdminPlansPage() {
                 <div>
                   <label className="block font-bold mb-1" style={{ color: 'var(--color-text)' }}>
                     <span className="flex items-center gap-1.5">
-                      <span>{tr('adminPlansLabelAnnualTokens', 'Annual Token Grant')}</span>
+                      <span>{String(tr('adminPlansLabelAnnualTokens', 'Annual Token Grant')).replace(/\s*\(?\{symbol\}\)?/g, '')}</span>
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px]" style={{ backgroundColor: 'var(--color-inner-dark)', borderColor: 'var(--color-border)' }}>
                         <DynamicTokenIcon size={12} symbol={tokenSymbol} />
                         <span>{tokenName}</span>

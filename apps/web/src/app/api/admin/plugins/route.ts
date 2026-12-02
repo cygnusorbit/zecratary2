@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasDatabaseConnection, getAdapterClient } from '@/lib/db';
 
 
 // Module-scoped type-safe database row extractors (unexported to prevent Next.js TS2344)
@@ -17,26 +18,9 @@ function parseDbRow<T = any>(res: any): T | null {
 
 export const dynamic = 'force-dynamic';
 
-let cachedPool: any = null;
-
+// Runs on the active database (PostgreSQL or MySQL) through the shared adapter.
 async function getPostgresPool() {
-  if (cachedPool) return cachedPool;
-  const connStr = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
-  if (!connStr) return null;
-  try {
-    const { Pool } = await import('pg');
-    const requiresSsl = connStr.includes('sslmode=require') || 
-                        connStr.includes('neon.tech') || 
-                        connStr.includes('supabase.co') || 
-                        process.env.NODE_ENV === 'production';
-    cachedPool = new Pool({
-      connectionString: connStr,
-      ssl: requiresSsl ? { rejectUnauthorized: false } : false
-    });
-    return cachedPool;
-  } catch (_) {
-    return null;
-  }
+  return hasDatabaseConnection() ? getAdapterClient() : null;
 }
 
 async function ensurePluginsTable(pool: any) {

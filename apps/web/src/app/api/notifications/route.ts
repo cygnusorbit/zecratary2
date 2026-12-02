@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { sessionIdentity } from '@/lib/session';
 import { query } from '@/lib/db';
 import { queryMysql } from '@/lib/mysql';
 
@@ -28,18 +29,8 @@ async function resolveUserFromReq(req: NextRequest) {
   if (rawEmail === 'undefined' || rawEmail === 'null') rawEmail = '';
 
   if (!rawUserId && !rawEmail) {
-    const authCookies = ['zecratary_session', 'currentUser', 'zecratary_user', 'zecratary_current_user'];
-    for (const cName of authCookies) {
-      const cVal = req.cookies.get(cName)?.value;
-      if (cVal) {
-        try {
-          const parsed = JSON.parse(decodeURIComponent(cVal));
-          if (parsed?.id) rawUserId = String(parsed.id);
-          if (parsed?.email) rawEmail = String(parsed.email).toLowerCase();
-          if (rawUserId || rawEmail) break;
-        } catch (_) {}
-      }
-    }
+    const sid = sessionIdentity(req);
+    if (sid) { rawUserId = sid.id; rawEmail = sid.email.toLowerCase(); }
   }
 
   return { userId: rawUserId, email: rawEmail };

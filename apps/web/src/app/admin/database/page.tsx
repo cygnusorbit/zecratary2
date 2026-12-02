@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '@/components/LanguageProvider';
 
+import SecretInput from '@/components/SecretInput';
 interface TableInfo {
   name: string;
   rowCount?: number;
@@ -103,6 +104,23 @@ export default function AdminDatabasePage() {
   const [engineBusy, setEngineBusy] = useState<'' | 'test' | 'switch'>('');
   const [confirmSwitch, setConfirmSwitch] = useState(false);
   const [adminToken, setAdminToken] = useState('');
+  const [selfTest, setSelfTest] = useState<{ success: boolean; engine: string; passed: number; total: number; steps: { name: string; ok: boolean; detail: string }[]; error?: string } | null>(null);
+  const [selfTestBusy, setSelfTestBusy] = useState(false);
+
+  const runBillingSelfTest = async () => {
+    setSelfTestBusy(true);
+    setSelfTest(null);
+    try {
+      const res = await fetch('/api/admin/database/billing-selftest', { method: 'POST', headers: dbAdminHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && !data.steps) setSelfTest({ success: false, engine: '', passed: 0, total: 0, steps: [], error: data.error || `HTTP ${res.status}` });
+      else setSelfTest(data);
+    } catch (e: any) {
+      setSelfTest({ success: false, engine: '', passed: 0, total: 0, steps: [], error: e?.message || 'Request failed' });
+    } finally {
+      setSelfTestBusy(false);
+    }
+  };
   const engineInitRef = useRef(false);
 
   useEffect(() => {
@@ -1041,7 +1059,7 @@ export default function AdminDatabasePage() {
           <label className="block text-[11px] font-bold mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>
             {t('dbAdminToken', 'Admin token (ADMIN_DB_TOKEN)')}
           </label>
-          <input
+          <SecretInput
             type="password"
             value={adminToken}
             onChange={(e) => saveAdminToken(e.target.value)}
@@ -1411,7 +1429,7 @@ export default function AdminDatabasePage() {
                   {t('supabaseServiceKeyLabel', 'Supabase Service Role Key (Secret)')}
                 </label>
                 <div className="relative">
-                  <input
+                  <SecretInput
                     type={showSupabaseSecret ? 'text' : 'password'}
                     autoComplete="new-password"
                     data-lpignore="true"
@@ -1630,7 +1648,7 @@ export default function AdminDatabasePage() {
                   Password
                 </label>
                 <div className="relative">
-                  <input
+                  <SecretInput
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     data-lpignore="true"
@@ -1725,6 +1743,46 @@ export default function AdminDatabasePage() {
                   </div>
                 </div>
               ))}
+            </div>
+
+            <div
+              role="region"
+              className="p-4 rounded-2xl border space-y-3 transition-colors duration-200"
+              style={{ backgroundColor: 'var(--color-inner-dark)', borderColor: 'var(--color-border)' }}
+            >
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <div className="text-xs font-black" style={{ color: 'var(--color-text)' }}>{t('billingSelfTestTitle', 'Billing Self-Test')}</div>
+                  <div className="text-[10px]" style={{ color: 'var(--color-text-secondary)' }}>
+                    {t('billingSelfTestDesc', 'Creates a temporary user, runs token and wallet debit/credit on the active database engine, then removes it.')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={runBillingSelfTest}
+                  disabled={selfTestBusy}
+                  className="px-3 py-2 rounded-xl text-[11px] font-bold border transition-colors duration-200 disabled:opacity-60"
+                  style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)', backgroundColor: 'var(--color-card)' }}
+                >
+                  {selfTestBusy ? t('billingSelfTestRunning', 'Running...') : t('billingSelfTestRun', 'Run Billing Self-Test')}
+                </button>
+              </div>
+              {selfTest && (
+                <div className="space-y-1.5">
+                  {selfTest.error && <div className="text-[11px] font-semibold text-red-500">{selfTest.error}</div>}
+                  {selfTest.steps.length > 0 && (
+                    <div className="text-[11px] font-bold" style={{ color: selfTest.success ? 'var(--color-emerald)' : '#ef4444' }}>
+                      {selfTest.success ? t('billingSelfTestPass', 'All checks passed') : t('billingSelfTestFail', 'Some checks failed')} — {selfTest.engine} ({selfTest.passed}/{selfTest.total})
+                    </div>
+                  )}
+                  {selfTest.steps.map((st, i) => (
+                    <div key={`selftest-${i}`} className="flex items-start gap-2 text-[11px] font-mono" style={{ color: 'var(--color-text)' }}>
+                      <span style={{ color: st.ok ? 'var(--color-emerald)' : '#ef4444' }}>{st.ok ? '✓' : '✗'}</span>
+                      <span>{st.name}{!st.ok && <span style={{ color: 'var(--color-text-secondary)' }}> — {st.detail}</span>}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {renderPaginatedTableSection(

@@ -167,6 +167,137 @@ export function formatQueryForDialect(sql: string, dialect?: DatabaseDialect): s
   return sql.replace(/\$\d+/g, '?');
 }
 
+// Runs a rewrite only on the parts of a statement that are not inside single-quoted string literals.
+function mapOutsideLiterals(sql: string, fn: (part: string) => string): string {
+  return sql.split(/('(?:[^']|'')*')/).map((part, i) => (i % 2 === 1 ? part : fn(part))).join('');
+}
+
+// PostgreSQL-only syntax used across the app, rewritten so the same statement also runs on MySQL / MariaDB.
+export function translatePostgresSyntaxForMysql(sql: string): string {
+  // A JSONB column with a literal default becomes a nullable LONGTEXT (MySQL cannot default a TEXT column to a literal).
+  let out = sql.replace(/\bJSONB\s+(?:NOT\s+NULL\s+)?DEFAULT\s+'(?:[^']|'')*'(?:::\w+)?/gi, 'LONGTEXT NULL');
+
+  // INSERT ... ON CONFLICT (...) DO NOTHING  ->  INSERT IGNORE ...
+  if (/ON\s+CONFLICT\s*(\([^)]*\))?\s*DO\s+NOTHING/i.test(out)) {
+    out = out.replace(/\s*ON\s+CONFLICT\s*(\([^)]*\))?\s*DO\s+NOTHING/gi, '').replace(/^(\s*)INSERT\s+INTO/i, '$1INSERT IGNORE INTO');
+  }
+
+  return mapOutsideLiterals(out, (part) => part
+    // INSERT ... ON CONFLICT (id) DO UPDATE SET a = EXCLUDED.a  ->  ON DUPLICATE KEY UPDATE a = VALUES(a)
+    .replace(/ON\s+CONFLICT\s*\([^)]*\)\s*DO\s+UPDATE\s+SET/gi, 'ON DUPLICATE KEY UPDATE')
+    .replace(/\bEXCLUDED\.(\w+)/gi, 'VALUES($1)')
+    // type casts such as $1::jsonb or id::text have no MySQL equivalent
+    .replace(/::\s*(?:jsonb|json|text|character\s+varying|varchar|int|integer|bigint|smallint|numeric|decimal|real|timestamptz|timestamp|date|boolean|bool|uuid)(?:\(\d+(?:\s*,\s*\d+)?\))?(?:\[\])?/gi, '')
+    .replace(/\bILIKE\b/gi, 'LIKE')
+    .replace(/\bTIMESTAMP\s+WITH(?:OUT)?\s+TIME\s+ZONE\b/gi, 'DATETIME')
+    .replace(/\bTIMESTAMPTZ\b/gi, 'DATETIME')
+    .replace(/\bBIGSERIAL\b/gi, 'BIGINT AUTO_INCREMENT')
+    .replace(/\bSERIAL\b/gi, 'INT AUTO_INCREMENT')
+    .replace(/\bJSONB\b/gi, 'LONGTEXT')
+    // `key` is a reserved word in MySQL but an ordinary column name in PostgreSQL
+    .replace(/(?<![\w.`])key(?=\s*(?:=|,|\)|[Ii][Ss]\b|[Ii][Nn]\b|[Aa][Ss]\b|[Ff][Rr][Oo][Mm]\b|[Vv][Aa][Rr][Cc][Hh][Aa][Rr]\b|[Tt][Ee][Xx][Tt]\b|[Aa][Ss][Cc]\b|[Dd][Ee][Ss][Cc]\b))/g, '`key`'));
+}
+
+// MySQL placeholders are positional (?), PostgreSQL ones are numbered ($1). A numbered placeholder can be reused or
+// appear out of order, so the values are re-listed in the order the placeholders occur in the statement.
+// An array value expands to a list (so `= ANY($1)` / `IN ($1)` work with an array).
+export function prepareMysqlStatement(sql: string, params: any[] = []): { sql: string; params: any[] } {
+  sql = mapOutsideLiterals(translatePostgresSyntaxForMysql(sql), (part) =>
+    part.replace(/=\s*ANY\s*\(\s*(\$\d+)\s*\)/gi, 'IN ($1)'));
+  if (!/\$\d+/.test(sql)) {
+    return { sql, params: (params || []).map((v) => (v === undefined ? null : v)) };
+  }
+  const ordered: any[] = [];
+  const text = sql.replace(/\$(\d+)/g, (_m, n) => {
+    const v = (params || [])[Number(n) - 1];
+    if (Array.isArray(v)) {
+      if (v.length === 0) return 'NULL';
+      v.forEach((item) => ordered.push(item === undefined ? null : item));
+      return v.map(() => '?').join(',');
+    }
+    ordered.push(v === undefined ? null : v);
+    return '?';
+  });
+  return { sql: text, params: ordered };
+}
+
+// A script with several statements is run one statement at a time (MySQL runs a single statement per call).
+function splitSqlStatements(sql: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inStr = false;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'") {
+      if (inStr && sql[i + 1] === "'") { cur += "''"; i++; continue; }
+      inStr = !inStr;
+    }
+    if (ch === ';' && !inStr) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+// MySQL has no ADD COLUMN IF NOT EXISTS / CREATE INDEX IF NOT EXISTS: send one plain statement per column or index and
+// treat "already exists" as success.
+function expandIfNotExists(stmt: string): Array<{ sql: string; ignoreDuplicate: boolean }> {
+  const alter = stmt.match(/^\s*ALTER\s+TABLE\s+(\S+)\s+([\s\S]+)$/i);
+  if (alter && /ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS/i.test(alter[2])) {
+    return alter[2].split(/,\s*(?=ADD\s+COLUMN)/i).map((clause) => ({
+      sql: 'ALTER TABLE ' + alter[1] + ' ' + clause.replace(/IF\s+NOT\s+EXISTS\s+/i, ''),
+      ignoreDuplicate: true
+    }));
+  }
+  if (/^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS/i.test(stmt)) {
+    return [{ sql: stmt.replace(/IF\s+NOT\s+EXISTS\s+/i, ''), ignoreDuplicate: true }];
+  }
+  return [{ sql: stmt, ignoreDuplicate: false }];
+}
+
+// PostgreSQL returns JSONB columns as objects; MySQL / MariaDB return the same data as text. These are the JSON columns
+// the app stores, so a MySQL result looks exactly like a PostgreSQL one to the code that reads it.
+const MYSQL_JSON_COLUMNS = new Set([
+  'translations', 'settings', 'theme_colors', 'supported_languages', 'value', 'recipe_types', 'recipe_ids',
+  'plan_allocations', 'packages', 'features', 'dictionary', 'token_usage', 'tastes', 'payment_settings', 'metadata',
+  'meals', 'manifest', 'files', 'diets', 'collapsed_sections', 'collapsed', 'avoid', 'allowed_models', 'allergies'
+]);
+
+function parseMysqlJsonColumns(rows: any[]): void {
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    for (const col of Object.keys(row)) {
+      const v = row[col];
+      if (typeof v === 'string' && MYSQL_JSON_COLUMNS.has(col) && /^\s*[\[{]/.test(v)) {
+        try { row[col] = JSON.parse(v); } catch (_) {}
+      }
+    }
+  }
+}
+
+// True when the active engine has a connection configured (the check routes did by reading DATABASE_URL directly).
+export function hasDatabaseConnection(): boolean {
+  if (getDatabaseDialect() === 'mysql') return Boolean(process.env.MYSQL_URL || process.env.DATABASE_URL);
+  const conn = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
+  return Boolean(conn) && !String(conn).includes('[YOUR-PASSWORD]');
+}
+
+// A pg-pool-like object (`query`, `release`) that runs on the active engine, PostgreSQL or MySQL.
+export function getAdapterClient(): any {
+  return {
+    query: async (sql: string, params: any[] = []) => {
+      const rows: any = await query(sql, params);
+      return { rows, rowCount: rows?.rowCount ?? (Array.isArray(rows) ? rows.length : 0) };
+    },
+    release: () => {},
+    end: async () => {}
+  };
+}
+
 export async function query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
   const dialect = getDatabaseDialect();
   const connStr = getConnectionString();
@@ -232,11 +363,33 @@ export async function query<T = any>(sql: string, params: any[] = []): Promise<T
 
       const connection = await mysqlModule.createConnection(mysqlConnectionTarget(connStr));
       try {
-        const formattedSql = formatQueryForDialect(sql, 'mysql');
-        const [resultRows] = await connection.execute(formattedSql, params);
+        const noParams = !params || params.length === 0;
+        const translated = translatePostgresSyntaxForMysql(sql);
+        const pieces: Array<{ sql: string; ignoreDuplicate: boolean }> = [];
+        for (const stmt of (noParams ? splitSqlStatements(translated) : [translated])) pieces.push(...expandIfNotExists(stmt));
+
+        let resultRows: any = [];
+        for (const piece of pieces) {
+          try {
+            if (noParams) {
+              [resultRows] = await connection.query(piece.sql);
+            } else {
+              const prepared = prepareMysqlStatement(piece.sql, params);
+              [resultRows] = await connection.execute(prepared.sql, prepared.params);
+            }
+          } catch (stmtErr: any) {
+            const dup = stmtErr?.errno === 1060 || stmtErr?.errno === 1061 || stmtErr?.code === 'ER_DUP_FIELDNAME' || stmtErr?.code === 'ER_DUP_KEYNAME';
+            if (piece.ignoreDuplicate && dup) continue;
+            throw stmtErr;
+          }
+        }
         const rows = Array.isArray(resultRows) ? resultRows : [];
+        if (rows.length > 0) parseMysqlJsonColumns(rows);
+        // UPDATE / INSERT / DELETE return a result header instead of rows: expose how many rows it changed.
+        const affected = Array.isArray(resultRows) ? rows.length : Number((resultRows as any)?.affectedRows ?? 0);
         (rows as any).rows = rows;
-        (rows as any).rowCount = rows.length;
+        (rows as any).rowCount = affected;
+        (rows as any).affectedRows = affected;
         return rows as T[];
       } finally {
         await connection.end().catch(() => {});

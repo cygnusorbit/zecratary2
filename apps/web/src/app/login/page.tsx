@@ -26,11 +26,9 @@ function persistSessionUniversally(user: any) {
       setCurrentUser(user);
     }
     const raw = JSON.stringify(user);
-    const encoded = encodeURIComponent(raw);
     const keys = ['zecratary_session', 'zecratary_current_user', 'zecratary_auth_session', 'currentUser', 'user'];
     for (const k of keys) {
       localStorage.setItem(k, raw);
-      document.cookie = `${k}=${encoded}; path=/; max-age=604800; SameSite=Lax`;
     }
   } catch (_) {}
 }

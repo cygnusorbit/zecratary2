@@ -454,19 +454,6 @@ export default function TemplatesPage() {
     loadStorageSettings();
 
     let resolvedUser = getCurrentUser();
-    if (!resolvedUser && typeof document !== 'undefined') {
-      const match = document.cookie.match(/(?:^|;\s*)(?:zecratary_session|zecratary_current_user|currentUser)=([^;]+)/);
-      if (match && match[1]) {
-        try {
-          const parsed = JSON.parse(decodeURIComponent(match[1]));
-          if (parsed && parsed.email) {
-            resolvedUser = parsed;
-            setCurrentUser(parsed);
-          }
-        } catch (_) {}
-      }
-    }
-
     if (!resolvedUser) {
       setAuthHydrated(true);
       router.replace('/login');

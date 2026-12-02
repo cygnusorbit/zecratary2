@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { scopeToSession } from '@/lib/requestUser';
 
 
 // Module-scoped type-safe database row extractors (unexported to prevent Next.js TS2344)
@@ -25,11 +26,11 @@ async function ensurePreferencesTable() {
       CREATE TABLE IF NOT EXISTS user_dietary_preferences (
         user_id VARCHAR(100) PRIMARY KEY,
         servings INT DEFAULT 2,
-        country VARCHAR(100) DEFAULT 'Singapore',
-        diets JSONB DEFAULT '["Vegetarian"]'::jsonb,
-        allergies JSONB DEFAULT '["Peanuts"]'::jsonb,
-        avoid JSONB DEFAULT '["Oily"]'::jsonb,
-        tastes JSONB DEFAULT '["Less Spicy"]'::jsonb,
+        country VARCHAR(100) DEFAULT '',
+        diets JSONB DEFAULT '[]'::jsonb,
+        allergies JSONB DEFAULT '[]'::jsonb,
+        avoid JSONB DEFAULT '[]'::jsonb,
+        tastes JSONB DEFAULT '[]'::jsonb,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
@@ -42,16 +43,19 @@ async function ensurePreferencesTable() {
 export async function GET(req: NextRequest) {
   const defaultPrefs = {
     servings: 2,
-    country: 'Singapore',
-    diets: ['Vegetarian'],
-    allergies: ['Peanuts'],
-    avoid: ['Oily'],
-    tastes: ['Less Spicy']
+    country: '',
+    diets: [] as string[],
+    allergies: [] as string[],
+    avoid: [] as string[],
+    tastes: [] as string[]
   };
 
   try {
     const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId') || 'usr_admin_1';
+    // A signed-in user can only read their own preferences
+    const scoped = scopeToSession(req, { userId: searchParams.get('userId') || 'usr_admin_1', email: '' });
+    if (scoped.error) return scoped.error;
+    const userId = scoped.userId;
 
     await ensurePreferencesTable();
     const res: any = await query(
@@ -65,7 +69,7 @@ export async function GET(req: NextRequest) {
         success: true,
         preferences: {
           servings: Number(row.servings || 2),
-          country: row.country || 'Singapore',
+          country: row.country || '',
           diets: Array.isArray(row.diets) ? row.diets : (typeof row.diets === 'string' ? JSON.parse(row.diets) : []),
           allergies: Array.isArray(row.allergies) ? row.allergies : (typeof row.allergies === 'string' ? JSON.parse(row.allergies) : []),
           avoid: Array.isArray(row.avoid) ? row.avoid : (typeof row.avoid === 'string' ? JSON.parse(row.avoid) : []),
@@ -84,9 +88,11 @@ export async function POST(req: NextRequest) {
   try {
     await ensurePreferencesTable();
     const body = await req.json();
-    const userId = body.userId || 'usr_admin_1';
+    const scoped = scopeToSession(req, { userId: body.userId || 'usr_admin_1', email: '' });
+    if (scoped.error) return scoped.error;
+    const userId = scoped.userId;
     const servings = Number(body.servings || 2);
-    const country = body.country || 'Singapore';
+    const country = typeof body.country === 'string' ? body.country : '';
     const diets = Array.isArray(body.diets) ? body.diets : [];
     const allergies = Array.isArray(body.allergies) ? body.allergies : [];
     const avoid = Array.isArray(body.avoid) ? body.avoid : [];

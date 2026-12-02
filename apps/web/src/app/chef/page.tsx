@@ -390,13 +390,13 @@ export default function ChefChatPage() {
   // Dietary Preferences State
   const [showPreferences, setShowPreferences] = useState<boolean>(false);
   const [servings, setServings] = useState<number>(2);
-  const [country, setCountry] = useState<string>('Singapore');
-  const [selectedDiets, setSelectedDiets] = useState<string[]>(['Vegetarian']);
+  const [country, setCountry] = useState<string>('');
+  const [selectedDiets, setSelectedDiets] = useState<string[]>([]);
   const isMeatFreeDiet = selectedDiets.some((d) => /vegetarian|vegan/i.test(d));
-  const [selectedAllergies, setSelectedAllergies] = useState<string[]>(['Peanuts']);
-  const [ingredientsToAvoid, setIngredientsToAvoid] = useState<string[]>(['Oily']);
+  const [selectedAllergies, setSelectedAllergies] = useState<string[]>([]);
+  const [ingredientsToAvoid, setIngredientsToAvoid] = useState<string[]>([]);
   const [newAvoidInput, setNewAvoidInput] = useState<string>('');
-  const [tastesList, setTastesList] = useState<string[]>(['Less Spicy']);
+  const [tastesList, setTastesList] = useState<string[]>([]);
   const [newTasteInput, setNewTasteInput] = useState<string>('');
 
   // Wizard Questionnaire Flow State
@@ -1207,6 +1207,7 @@ export default function ChefChatPage() {
       if (typeof data.remainingBalance === 'number') setTokenBalance(data.remainingBalance);
       const consumed = data.consumedSystemTokens ?? 0;
       if (consumed > 0) showToast(`-${consumed} ${tokenSymbol} (${tokenName})`);
+      if (data.chargeError) showToast(`⚠️ ${data.chargeError}`);
       const chatMode = data?.appliedSettings?.resultDisplayMode || data?.resultDisplayMode;
       if (data.plan && (chatMode === 'card' || chatMode === 'compact' || chatMode === 'detailed')) setResultDisplayMode(chatMode);
 
@@ -1437,7 +1438,7 @@ export default function ChefChatPage() {
 
   const handleClearAllPreferences = async () => {
     setServings(2);
-    setCountry('Singapore');
+    setCountry('');
     setSelectedDiets([]);
     setSelectedAllergies([]);
     setIngredientsToAvoid([]);
@@ -1453,7 +1454,7 @@ export default function ChefChatPage() {
         body: JSON.stringify({
           userId: userKey,
           servings: 2,
-          country: 'Singapore',
+          country: '',
           diets: [],
           allergies: [],
           avoid: [],
@@ -1838,10 +1839,11 @@ export default function ChefChatPage() {
         setTokenBalance(prev => Math.max(0, prev - (data.consumedSystemTokens ?? cost)));
       }
 
-      const consumed = data.consumedSystemTokens ?? cost;
+      const consumed = data.chargeError ? 0 : (data.consumedSystemTokens ?? cost);
       if (consumed > 0) {
         showToast(`-${consumed} ${tokenSymbol} (${tokenName})`);
       }
+      if (data.chargeError) showToast(`⚠️ ${data.chargeError}`);
 
       const astMsg: ChatMessage = {
         id: 'ast_' + Date.now(),
@@ -2058,7 +2060,7 @@ export default function ChefChatPage() {
               color: 'var(--color-emerald)'
             }}
           >
-            {t('nationalCuisineLabelPref', 'National Cuisine:')} <strong className="font-bold" style={{ color: 'var(--color-text)' }}>{country}</strong>
+            {t('nationalCuisineLabelPref', 'National Cuisine:')} <strong className="font-bold" style={{ color: 'var(--color-text)' }}>{country || t('notSetLabel', 'Not set')}</strong>
           </span>
 
           {selectedDiets.map((d) => (

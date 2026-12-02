@@ -15,6 +15,7 @@ import {
 } from '@/lib/adminSync';
 import { applyThemeToDocument, fetchAndApplyServerTheme, getMemoryThemeColors, setMemoryThemeColors } from '@/lib/themeConfig';
 
+import SecretInput from '@/components/SecretInput';
 interface QuestionnaireQuestion {
   id: string;
   text: string;
@@ -304,46 +305,6 @@ export default function ChefAISettingsPage() {
   }, [applySavedTheme]);
 
   // Load AI Usage Telemetry Data
-  const generateRealisticUsageData = useCallback((timeframe: '24h' | '7d' | '30d'): DailyUsagePoint[] => {
-    const days = timeframe === '24h' ? 24 : timeframe === '7d' ? 7 : 30;
-    const points: DailyUsagePoint[] = [];
-    const now = new Date();
-
-    for (let i = days - 1; i >= 0; i--) {
-      const d = new Date(now);
-      if (timeframe === '24h') {
-        d.setHours(d.getHours() - i);
-        const hourStr = `${d.getHours()}:00`;
-        const reqs = Math.floor(15 + Math.sin(i * 0.5) * 8 + (i % 3) * 4);
-        const promptTok = reqs * Math.floor(480 + (i % 5) * 45);
-        const compTok = reqs * Math.floor(210 + (i % 4) * 30);
-        points.push({
-          date: d.toISOString(),
-          dayLabel: hourStr,
-          requests: reqs,
-          promptTokens: promptTok,
-          completionTokens: compTok,
-          cost: parseFloat(((promptTok * 0.075 + compTok * 0.3) / 1000000).toFixed(4))
-        });
-      } else {
-        d.setDate(d.getDate() - i);
-        const dayName = d.toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' });
-        const reqs = Math.floor(65 + Math.sin(i * 0.8) * 25 + (i % 4) * 12);
-        const promptTok = reqs * Math.floor(580 + (i % 6) * 55);
-        const compTok = reqs * Math.floor(240 + (i % 5) * 35);
-        points.push({
-          date: d.toISOString(),
-          dayLabel: dayName,
-          requests: reqs,
-          promptTokens: promptTok,
-          completionTokens: compTok,
-          cost: parseFloat(((promptTok * 0.075 + compTok * 0.3) / 1000000).toFixed(4))
-        });
-      }
-    }
-    return points;
-  }, []);
-
   const loadUsageMetrics = useCallback(async (timeframe: '24h' | '7d' | '30d') => {
     setIsLoadingUsage(true);
     try {
@@ -353,18 +314,19 @@ export default function ChefAISettingsPage() {
       });
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data?.points) && data.points.length > 0) {
+        if (Array.isArray(data?.points)) {
           setUsagePoints(data.points);
           return;
         }
       }
-      setUsagePoints(generateRealisticUsageData(timeframe));
+      // Could not load real usage: show nothing rather than invented numbers
+      setUsagePoints([]);
     } catch (_) {
-      setUsagePoints(generateRealisticUsageData(timeframe));
+      setUsagePoints([]);
     } finally {
       setIsLoadingUsage(false);
     }
-  }, [provider, generateRealisticUsageData]);
+  }, [provider]);
 
   useEffect(() => {
     loadUsageMetrics(usageTimeframe);
@@ -1390,7 +1352,7 @@ export default function ChefAISettingsPage() {
                     </span>
                   </div>
                   <div className="relative flex items-center">
-                    <input
+                    <SecretInput
                       type={showApiKey ? 'text' : 'password'}
                       value={apiKey}
                       onChange={(e) => { setApiKey(e.target.value); setTestResult(null); }}
@@ -1591,11 +1553,11 @@ export default function ChefAISettingsPage() {
                       }}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      {t('liveGeminiSyncBadge', 'Live Gemini Sync')}
+                      {t('aiUsageRecordedBadge', 'Recorded from AI calls')}
                     </span>
                   </div>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
-                    {t('aiUsageChartSubtitle', 'Real-time monitoring of prompt tokens, completions, request frequency, and estimated consumption.')}
+                    {t('aiUsageChartSubtitle2', 'Prompt and completion tokens reported by the AI provider for each call since tracking began. Cost is an estimate from public per-token prices.')}
                   </p>
                 </div>
 
@@ -1726,7 +1688,7 @@ export default function ChefAISettingsPage() {
                   }}
                 >
                   <span className="text-[10px] font-bold uppercase tracking-wider block mb-1" style={{ color: 'var(--color-text-secondary)' }}>
-                    {t('estimatedCost', 'Estimated Cost / Quota')}
+                    {t('aiUsageEstimatedCost', 'Estimated Cost')}
                   </span>
                   <div className="flex items-baseline gap-2">
                     <span className="text-xl font-black" style={{ color: 'var(--color-text)' }}>
@@ -1734,7 +1696,7 @@ export default function ChefAISettingsPage() {
                     </span>
                   </div>
                   <span className="text-[10px] mt-1 block opacity-75" style={{ color: 'var(--color-text-secondary)' }}>
-                    {t('tokensCombined', 'Combined:')} {(totalCombinedTokens / 1000).toFixed(1)}k {t('tokensUnit', 'tokens')}
+                    {t('tokensCombined', 'Combined:')} {(totalCombinedTokens / 1000).toFixed(1)}k {t('aiUsageTokensUnit', 'tokens')}
                   </span>
                 </div>
               </div>
@@ -1770,7 +1732,7 @@ export default function ChefAISettingsPage() {
                     </div>
                   ) : (
                     <span className="text-[10px]" style={{ color: 'var(--color-text-secondary)' }}>
-                      {t('hoverBarForDetails', 'Hover over columns for detailed day metrics')}
+                      {totalRequests === 0 ? t('aiUsageNoneYet', 'No usage recorded yet. New AI calls will appear here.') : t('hoverBarForDetails', 'Hover over columns for detailed day metrics')}
                     </span>
                   )}
                 </div>

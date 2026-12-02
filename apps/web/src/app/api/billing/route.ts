@@ -1,7 +1,7 @@
 import { scopeToSession } from '@/lib/requestUser';
 import { isAuthEnforced as isAuthEnforcedNow } from '@/lib/session';
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '@/lib/db';
+import { query, getDatabaseDialect } from '@/lib/db';
 import { applyWalletDelta } from '@/lib/transactionService';
 import { addTokensToUser } from '@/lib/tokenService';
 
@@ -26,7 +26,10 @@ async function ensureBillingTables() {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`
   ];
 
-  for (const stmt of alterStatements) {
+  // MySQL 8 has no ADD COLUMN IF NOT EXISTS: send it without the clause (an existing column only raises a harmless duplicate error).
+  const isMysql = getDatabaseDialect() === 'mysql';
+  for (const rawStmt of alterStatements) {
+    const stmt = isMysql ? rawStmt.replace(' IF NOT EXISTS', '') : rawStmt;
     try {
       await safeDbExecute(stmt);
     } catch (_) {
@@ -127,7 +130,7 @@ export async function GET(req: NextRequest) {
     };
 
     const txRows = await safeDbExecute(
-      `SELECT * FROM payment_transactions WHERE LOWER(customer_email) = $1 ORDER BY created_at DESC LIMIT 50`,
+      `SELECT * FROM payment_transactions WHERE LOWER(customer_email) = $1 AND COALESCE(plan_slug, '') <> 'wallet_topup' ORDER BY created_at DESC LIMIT 50`,
       [cleanEmail]
     );
 
@@ -207,7 +210,7 @@ export async function POST(req: NextRequest) {
     // 1. Auto-Renewal Actions
     if (action === 'cancel_subscription') {
       await safeDbExecute(
-        `UPDATE payment_transactions SET auto_renew = FALSE, is_recurring = FALSE, status = 'canceled', updated_at = NOW() WHERE LOWER(customer_email) = $1 AND LOWER(status) IN ('succeeded', 'paid', 'active')`,
+        `UPDATE payment_transactions SET auto_renew = FALSE, is_recurring = FALSE, status = 'canceled', updated_at = NOW() WHERE LOWER(customer_email) = $1 AND LOWER(status) IN ('succeeded', 'paid', 'active') AND COALESCE(plan_slug, '') <> 'wallet_topup'`,
         [email]
       );
       return NextResponse.json({
@@ -218,7 +221,7 @@ export async function POST(req: NextRequest) {
 
     if (action === 'resume_subscription') {
       await safeDbExecute(
-        `UPDATE payment_transactions SET auto_renew = TRUE, is_recurring = TRUE, status = 'succeeded', updated_at = NOW() WHERE LOWER(customer_email) = $1 AND LOWER(status) = 'canceled'`,
+        `UPDATE payment_transactions SET auto_renew = TRUE, is_recurring = TRUE, status = 'succeeded', updated_at = NOW() WHERE LOWER(customer_email) = $1 AND LOWER(status) = 'canceled' AND COALESCE(plan_slug, '') <> 'wallet_topup'`,
         [email]
       );
       return NextResponse.json({
@@ -308,7 +311,7 @@ export async function POST(req: NextRequest) {
 
       // Archive / supersede previous active records
       await safeDbExecute(
-        `UPDATE payment_transactions SET status = 'canceled', auto_renew = FALSE, is_recurring = FALSE, updated_at = NOW() WHERE LOWER(customer_email) = $1 AND LOWER(status) IN ('succeeded', 'paid', 'active')`,
+        `UPDATE payment_transactions SET status = 'canceled', auto_renew = FALSE, is_recurring = FALSE, updated_at = NOW() WHERE LOWER(customer_email) = $1 AND LOWER(status) IN ('succeeded', 'paid', 'active') AND COALESCE(plan_slug, '') <> 'wallet_topup'`,
         [activeUser.email]
       );
 

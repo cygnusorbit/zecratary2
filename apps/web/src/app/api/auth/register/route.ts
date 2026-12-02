@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   SESSION_COOKIE, isAuthEnforced, signSession, sessionCookieOptions, isAdminEmail,
-  hashPassword, isLoginBlocked, recordLoginFailure
-} from '@/lib/session';
+  hashPassword, isLoginBlocked, recordLoginFailure, expireLegacyCookies } from '@/lib/session';
 import { findUserByEmail, createUser, toPublicUser } from '@/lib/userStore';
 import { mirrorJsonUser, findJsonUser } from '@/lib/userJson';
 
@@ -46,12 +45,7 @@ export async function POST(req: NextRequest) {
     mirrorJsonUser(user);
 
     const response = NextResponse.json({ success: true, user, redirectUrl: '/dashboard' });
-    const serialized = JSON.stringify(user);
-    for (const ck of ['zecratary_session', 'zecratary_current_user', 'zecratary_auth_session', 'currentUser']) {
-      response.cookies.set(ck, serialized, {
-        path: '/', httpOnly: false, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 86400 * 7
-      });
-    }
+    expireLegacyCookies(response);
     if (isAuthEnforced()) {
       const sid = signSession({ id, email, role: 'user' });
       if (sid) response.cookies.set(SESSION_COOKIE, sid, sessionCookieOptions());

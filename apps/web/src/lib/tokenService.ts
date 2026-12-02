@@ -1,5 +1,5 @@
 import { applyWalletDelta } from '@/lib/transactionService';
-import { query } from '@/lib/db';
+import { query, getDatabaseDialect } from '@/lib/db';
 import { Pool } from 'pg';
 import { sanitizeTokenSymbol } from '@/lib/tokenSymbol';
 
@@ -167,8 +167,146 @@ function parseDbRows<T = any>(res: any): T[] {
   return [];
 }
 
-export async function initTokenTables(): Promise<void> {
+
+const isMy = () => getDatabaseDialect() === 'mysql';
+
+function safeJson(value: any, fallback: any): any {
+  if (value === null || value === undefined) return fallback;
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value); } catch (_) { return fallback; }
+}
+
+// The DDL below only has to run once per database engine, not on every request.
+let tokenTablesReadyFor: string | null = null;
+
+async function ensureMysqlColumn(table: string, column: string, ddl: string): Promise<void> {
   try {
+    const rows = parseDbRows(await query(
+      'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = $1 AND COLUMN_NAME = $2',
+      [table, column]
+    ));
+    if (rows.length === 0) {
+      await query('ALTER TABLE `' + table + '` ADD COLUMN `' + column + '` ' + ddl);
+    }
+  } catch (err) {
+    console.warn('ensureMysqlColumn warning:', table, column, err);
+  }
+}
+
+// MySQL version of initTokenTables: no JSONB / TIMESTAMPTZ / ADD COLUMN IF NOT EXISTS, columns are checked one by one.
+async function initTokenTablesMysql(): Promise<void> {
+  await query('CREATE TABLE IF NOT EXISTS token_settings (id VARCHAR(64) PRIMARY KEY, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+  const settingsCols: Array<[string, string]> = [
+    ['token_name', "VARCHAR(100) DEFAULT 'Foodie Token'"],
+    ['token_symbol', "VARCHAR(20) DEFAULT '🪙'"],
+    ['chef_cost', 'INT DEFAULT 8'],
+    ['ai_chef_cost', 'INT DEFAULT 8'],
+    ['import_url_cost', 'INT DEFAULT 5'],
+    ['import_text_cost', 'INT DEFAULT 2'],
+    ['import_photo_cost', 'INT DEFAULT 10'],
+    ['meal_planner_cost', 'INT DEFAULT 5'],
+    ['macro_analysis_cost', 'INT DEFAULT 3'],
+    ['starting_balance', 'INT DEFAULT 100'],
+    ['packages', 'LONGTEXT NULL'],
+    ['plan_allocations', 'LONGTEXT NULL'],
+    ['is_enabled', 'TINYINT(1) DEFAULT 1']
+  ];
+  for (const [col, ddl] of settingsCols) await ensureMysqlColumn('token_settings', col, ddl);
+
+  await query(`CREATE TABLE IF NOT EXISTS token_transactions (
+    id VARCHAR(100) PRIMARY KEY,
+    user_id VARCHAR(100),
+    user_email VARCHAR(255),
+    amount BIGINT NOT NULL DEFAULT 0,
+    balance_after BIGINT NOT NULL DEFAULT 0,
+    type VARCHAR(50) NOT NULL,
+    description TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_token_transactions_user (user_id, user_email),
+    INDEX idx_token_transactions_created (created_at),
+    INDEX idx_token_transactions_type (type)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+
+  await query(`CREATE TABLE IF NOT EXISTS wallet_transactions (
+    id VARCHAR(100) PRIMARY KEY,
+    user_id VARCHAR(100),
+    user_email VARCHAR(255),
+    type VARCHAR(50) DEFAULT 'token_purchase',
+    amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    balance_after DECIMAL(12,2) NOT NULL DEFAULT 0,
+    gateway VARCHAR(50) DEFAULT 'wallet',
+    gateway_tx_id VARCHAR(255) NULL,
+    status VARCHAR(50) DEFAULT 'succeeded',
+    description TEXT,
+    metadata LONGTEXT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_wallet_transactions_user (user_id, user_email),
+    INDEX idx_wallet_transactions_created (created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+
+  const userCols: Array<[string, string]> = [
+    ['token_balance', 'INT DEFAULT 100'],
+    ['wallet_balance', 'DECIMAL(10,2) DEFAULT 0.00'],
+    ['balance', 'DECIMAL(10,2) DEFAULT 0.00'],
+    ['last_token_grant_cycle', 'VARCHAR(50) NULL'],
+    ['last_token_grant_date', 'DATETIME NULL'],
+    ['subscription_plan', 'VARCHAR(128) NULL'],
+    ['plan_slug', 'VARCHAR(128) NULL'],
+    ['plan_name', 'VARCHAR(255) NULL'],
+    ['plan_expiry_date', 'DATETIME NULL'],
+    ['expiry_date', 'DATETIME NULL'],
+    ['updated_at', 'DATETIME DEFAULT CURRENT_TIMESTAMP']
+  ];
+  for (const [col, ddl] of userCols) await ensureMysqlColumn('users', col, ddl);
+
+  // Columns the Stripe webhook and billing write into payment_transactions (skipped quietly if the table is not there yet).
+  const payCols: Array<[string, string]> = [
+    ['plan_slug', 'VARCHAR(128) NULL'],
+    ['gateway_transaction_id', 'VARCHAR(255) NULL'],
+    ['is_recurring', 'TINYINT(1) DEFAULT 0'],
+    ['auto_renew', 'TINYINT(1) DEFAULT 0'],
+    ['recurring_interval', 'VARCHAR(32) NULL'],
+    ['expiry_date', 'DATETIME NULL']
+  ];
+  for (const [col, ddl] of payCols) await ensureMysqlColumn('payment_transactions', col, ddl);
+
+  await query('CREATE TABLE IF NOT EXISTS subscription_plans (id VARCHAR(64) PRIMARY KEY, slug VARCHAR(64), name VARCHAR(100)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+  await ensureMysqlColumn('subscription_plans', 'token_limit', 'INT DEFAULT 500');
+  await ensureMysqlColumn('subscription_plans', 'monthly_tokens', 'INT DEFAULT 500');
+}
+
+// One atomic statement takes tokens from the balance and is refused when it would go below zero.
+// MySQL has no RETURNING, so the new balance is read back after the update.
+async function debitTokenBalance(userId: string, cost: number): Promise<any[]> {
+  const sql = 'UPDATE users SET token_balance = token_balance - $1, updated_at = NOW() WHERE id = $2 AND token_balance >= $1';
+  if (!isMy()) return parseDbRows(await query(sql + ' RETURNING token_balance', [cost, userId]));
+  const res: any = await query(sql, [cost, userId]);
+  if (Number(res?.affectedRows ?? res?.rowCount ?? 0) < 1) return [];
+  return parseDbRows(await query('SELECT token_balance FROM users WHERE id = $1 LIMIT 1', [userId]));
+}
+
+// Adds tokens to a balance (optionally stamping the monthly grant cycle) and returns the new balance row.
+async function creditTokenBalance(userId: string, amount: number, cycle?: string): Promise<any[]> {
+  const withCycle = cycle !== undefined;
+  const sql = 'UPDATE users SET token_balance = COALESCE(token_balance, 0) + $1'
+    + (withCycle ? ', last_token_grant_cycle = $3, last_token_grant_date = NOW()' : '')
+    + ', updated_at = NOW() WHERE id = $2';
+  const params: any[] = withCycle ? [amount, userId, cycle] : [amount, userId];
+  if (!isMy()) return parseDbRows(await query(sql + ' RETURNING token_balance', params));
+  const res: any = await query(sql, params);
+  if (Number(res?.affectedRows ?? res?.rowCount ?? 0) < 1) return [];
+  return parseDbRows(await query('SELECT token_balance FROM users WHERE id = $1 LIMIT 1', [userId]));
+}
+
+export async function initTokenTables(): Promise<void> {
+  const dialect = getDatabaseDialect();
+  if (tokenTablesReadyFor === dialect) return;
+  try {
+    if (dialect === 'mysql') {
+      await initTokenTablesMysql();
+      tokenTablesReadyFor = dialect;
+      return;
+    }
     await query(`
       CREATE TABLE IF NOT EXISTS token_settings (
         id VARCHAR(64) PRIMARY KEY,
@@ -194,7 +332,10 @@ export async function initTokenTables(): Promise<void> {
       ADD COLUMN IF NOT EXISTS plan_allocations JSONB DEFAULT '{}'::jsonb,
       ADD COLUMN IF NOT EXISTS packages JSONB DEFAULT '[]'::jsonb,
       ADD COLUMN IF NOT EXISTS is_enabled BOOLEAN DEFAULT true,
-      ADD COLUMN IF NOT EXISTS ai_chef_cost INTEGER DEFAULT 8;
+      ADD COLUMN IF NOT EXISTS ai_chef_cost INTEGER DEFAULT 8,
+      ADD COLUMN IF NOT EXISTS meal_planner_cost INTEGER DEFAULT 5,
+      ADD COLUMN IF NOT EXISTS macro_analysis_cost INTEGER DEFAULT 3,
+      ADD COLUMN IF NOT EXISTS starting_balance INTEGER DEFAULT 100;
     `);
 
     await query(`
@@ -239,6 +380,8 @@ export async function initTokenTables(): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_wallet_transactions_created ON wallet_transactions(created_at DESC);
     `);
 
+    await query(`ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS gateway_tx_id VARCHAR(255)`);
+
     await query(`
       ALTER TABLE users 
       ADD COLUMN IF NOT EXISTS token_balance INTEGER DEFAULT 100,
@@ -269,6 +412,7 @@ export async function initTokenTables(): Promise<void> {
       ADD COLUMN IF NOT EXISTS monthly_tokens INTEGER DEFAULT 500,
       ADD COLUMN IF NOT EXISTS token_limit INTEGER DEFAULT 500;
     `);
+    tokenTablesReadyFor = dialect;
   } catch (err) {
     console.warn('initTokenTables warning:', err);
   }
@@ -291,22 +435,29 @@ export async function getTokenSettings(): Promise<TokenSettings> {
         importUrlCost: Number(r.import_url_cost ?? DEFAULT_SETTINGS.importUrlCost),
         importTextCost: Number(r.import_text_cost ?? DEFAULT_SETTINGS.importTextCost),
         importPhotoCost: Number(r.import_photo_cost ?? DEFAULT_SETTINGS.importPhotoCost),
-        packages: Array.isArray(r.packages)
-          ? r.packages
-          : (typeof r.packages === 'string' ? JSON.parse(r.packages) : DEFAULT_SETTINGS.packages),
-        planAllocations: r.plan_allocations
-          ? (typeof r.plan_allocations === 'string' ? JSON.parse(r.plan_allocations) : r.plan_allocations)
-          : (DEFAULT_SETTINGS.planAllocations || {}),
+        mealPlannerCost: Number(r.meal_planner_cost ?? DEFAULT_SETTINGS.mealPlannerCost),
+        macroAnalysisCost: Number(r.macro_analysis_cost ?? DEFAULT_SETTINGS.macroAnalysisCost),
+        startingBalance: Number(r.starting_balance ?? DEFAULT_SETTINGS.startingBalance),
+        packages: (() => { const v = safeJson(r.packages, null); return Array.isArray(v) ? v : DEFAULT_SETTINGS.packages; })(),
+        planAllocations: (() => { const v = safeJson(r.plan_allocations, null); return v && typeof v === 'object' ? v : (DEFAULT_SETTINGS.planAllocations || {}); })(),
         isEnabled: Boolean(r.is_enabled ?? true),
         updatedAt: r.updated_at
       };
     }
 
-    const fallback = await query(`SELECT value FROM admin_settings WHERE key = 'token_settings' LIMIT 1`);
-    const fList = parseDbRows(fallback);
-    if (fList.length > 0 && fList[0].value) {
-      const parsed = typeof fList[0].value === 'string' ? JSON.parse(fList[0].value) : fList[0].value;
-      return { ...DEFAULT_SETTINGS, ...parsed };
+    // The token_settings table is empty: use the copy saved by /admin/token-settings (admin_settings uses
+    // setting_key/setting_value on both engines), so every page sees the same symbol, name and prices.
+    const { getJsonSetting } = await import('@/lib/adminSettingsStore');
+    const parsed: any = await getJsonSetting<any>('token_settings');
+    if (parsed && typeof parsed === 'object') {
+      const chef = Number(parsed.aiChefCost ?? parsed.chefCost ?? DEFAULT_SETTINGS.chefCost);
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        tokenSymbol: sanitizeTokenSymbol(parsed.tokenSymbol) || DEFAULT_SETTINGS.tokenSymbol,
+        chefCost: chef,
+        aiChefCost: chef,
+      };
     }
   } catch (_) {}
   return DEFAULT_SETTINGS;
@@ -331,24 +482,11 @@ export async function saveTokenSettings(settings: Partial<TokenSettings> & Recor
 
   const idToUse = current.id || 'primary_token_settings';
 
-  await query(`
-    INSERT INTO token_settings (
-      id, token_name, token_symbol, chef_cost, ai_chef_cost, import_url_cost,
-      import_text_cost, import_photo_cost, packages, plan_allocations, is_enabled, updated_at
-    ) VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, NOW())
-    ON CONFLICT (id) DO UPDATE SET
-      token_name = EXCLUDED.token_name,
-      token_symbol = EXCLUDED.token_symbol,
-      chef_cost = EXCLUDED.chef_cost,
-      ai_chef_cost = EXCLUDED.ai_chef_cost,
-      import_url_cost = EXCLUDED.import_url_cost,
-      import_text_cost = EXCLUDED.import_text_cost,
-      import_photo_cost = EXCLUDED.import_photo_cost,
-      packages = EXCLUDED.packages,
-      plan_allocations = EXCLUDED.plan_allocations,
-      is_enabled = EXCLUDED.is_enabled,
-      updated_at = NOW()
-  `, [
+  const mealCost = Number(merged.mealPlannerCost ?? current.mealPlannerCost ?? 5);
+  const macroCost = Number(merged.macroAnalysisCost ?? current.macroAnalysisCost ?? 3);
+  const startBal = Number(merged.startingBalance ?? current.startingBalance ?? 100);
+  const enabledVal: any = isMy() ? (merged.isEnabled ? 1 : 0) : merged.isEnabled;
+  const settingsParams: any[] = [
     idToUse,
     merged.tokenName,
     merged.tokenSymbol,
@@ -356,21 +494,90 @@ export async function saveTokenSettings(settings: Partial<TokenSettings> & Recor
     merged.importUrlCost,
     merged.importTextCost,
     merged.importPhotoCost,
+    mealCost,
+    macroCost,
+    startBal,
     JSON.stringify(merged.packages),
     JSON.stringify(merged.planAllocations),
-    merged.isEnabled
-  ]);
+    enabledVal
+  ];
+
+  if (isMy()) {
+    await query(`
+      INSERT INTO token_settings (
+        id, token_name, token_symbol, chef_cost, ai_chef_cost, import_url_cost,
+        import_text_cost, import_photo_cost, meal_planner_cost, macro_analysis_cost, starting_balance,
+        packages, plan_allocations, is_enabled, updated_at
+      ) VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
+      ON DUPLICATE KEY UPDATE
+        token_name = VALUES(token_name),
+        token_symbol = VALUES(token_symbol),
+        chef_cost = VALUES(chef_cost),
+        ai_chef_cost = VALUES(ai_chef_cost),
+        import_url_cost = VALUES(import_url_cost),
+        import_text_cost = VALUES(import_text_cost),
+        import_photo_cost = VALUES(import_photo_cost),
+        meal_planner_cost = VALUES(meal_planner_cost),
+        macro_analysis_cost = VALUES(macro_analysis_cost),
+        starting_balance = VALUES(starting_balance),
+        packages = VALUES(packages),
+        plan_allocations = VALUES(plan_allocations),
+        is_enabled = VALUES(is_enabled),
+        updated_at = NOW()
+    `, settingsParams);
+  } else {
+    await query(`
+      INSERT INTO token_settings (
+        id, token_name, token_symbol, chef_cost, ai_chef_cost, import_url_cost,
+        import_text_cost, import_photo_cost, meal_planner_cost, macro_analysis_cost, starting_balance,
+        packages, plan_allocations, is_enabled, updated_at
+      ) VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, NOW())
+      ON CONFLICT (id) DO UPDATE SET
+        token_name = EXCLUDED.token_name,
+        token_symbol = EXCLUDED.token_symbol,
+        chef_cost = EXCLUDED.chef_cost,
+        ai_chef_cost = EXCLUDED.ai_chef_cost,
+        import_url_cost = EXCLUDED.import_url_cost,
+        import_text_cost = EXCLUDED.import_text_cost,
+        import_photo_cost = EXCLUDED.import_photo_cost,
+        meal_planner_cost = EXCLUDED.meal_planner_cost,
+        macro_analysis_cost = EXCLUDED.macro_analysis_cost,
+        starting_balance = EXCLUDED.starting_balance,
+        packages = EXCLUDED.packages,
+        plan_allocations = EXCLUDED.plan_allocations,
+        is_enabled = EXCLUDED.is_enabled,
+        updated_at = NOW()
+    `, settingsParams);
+  }
 
   try {
-    await query(`
-      INSERT INTO admin_settings (key, value, updated_at)
-      VALUES ('token_settings', $1::jsonb, NOW())
-      ON CONFLICT (key) DO UPDATE
-      SET value = EXCLUDED.value, updated_at = NOW()
-    `, [JSON.stringify(merged)]);
+    if (isMy()) {
+      await query(
+        "INSERT INTO admin_settings (id, setting_key, `key`, setting_value, value, category) VALUES ('token_settings', 'token_settings', 'token_settings', $1, $1, 'tokens') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), value = VALUES(value)",
+        [JSON.stringify(merged)]
+      );
+    } else {
+      await query(`
+        INSERT INTO admin_settings (key, value, updated_at)
+        VALUES ('token_settings', $1::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE
+        SET value = EXCLUDED.value, updated_at = NOW()
+      `, [JSON.stringify(merged)]);
+    }
   } catch (_) {}
 
   return merged;
+}
+
+// Tokens a brand-new account starts with (the "Starting balance" admin setting).
+export async function getStartingTokenBalance(): Promise<number> {
+  try {
+    const settings = await getTokenSettings();
+    const n = Number(settings.startingBalance ?? DEFAULT_SETTINGS.startingBalance ?? 100);
+    return isFinite(n) && n >= 0 ? Math.floor(n) : 100;
+  } catch (_) {
+    return 100;
+  }
 }
 
 export async function getUserTokenBalance(userId?: string | null, userEmail?: string | null): Promise<number> {
@@ -508,14 +715,7 @@ export async function deductUserTokens(
     };
   }
 
-  const updateRes = await query(`
-    UPDATE users 
-    SET token_balance = token_balance - $1, updated_at = NOW() 
-    WHERE id = $2 AND token_balance >= $1 
-    RETURNING token_balance
-  `, [cost, userRow.id]);
-
-  const updatedRows = parseDbRows(updateRes);
+  const updatedRows = await debitTokenBalance(userRow.id, cost);
   if (updatedRows.length === 0) {
     return {
       success: false,
@@ -594,14 +794,7 @@ export async function addTokensToUser(
 
   if (!userRow) return null;
 
-  const updateRes = await query(`
-    UPDATE users 
-    SET token_balance = COALESCE(token_balance, 0) + $1, updated_at = NOW() 
-    WHERE id = $2 
-    RETURNING token_balance
-  `, [amt, userRow.id]);
-
-  const updated = parseDbRows(updateRes);
+  const updated = await creditTokenBalance(userRow.id, amt);
   const newBalance = Number(updated[0]?.token_balance ?? ((userRow.token_balance || 0) + amt));
   const txId = 'tx_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
 
@@ -739,14 +932,7 @@ export async function purchaseTokenPackage(
     ]);
   }
 
-  const updateRes = await query(`
-    UPDATE users 
-    SET token_balance = COALESCE(token_balance, 0) + $1, updated_at = NOW() 
-    WHERE id = $2 
-    RETURNING token_balance
-  `, [tokensToAdd, user.id]);
-
-  const updatedToken = parseDbRows(updateRes);
+  const updatedToken = await creditTokenBalance(user.id, tokensToAdd);
   const newBalance = Number(updatedToken[0]?.token_balance ?? (Number(user.token_balance || 0) + tokensToAdd));
 
   const txId = 'tx_pkg_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
@@ -825,10 +1011,11 @@ export async function grantMonthlyPlanTokenReward(
     opt = { ...tokensOrOptions, ...opt };
   }
 
+  const idAsText = isMy() ? 'CAST(id AS CHAR)' : 'id::text';
   const userRows = await query(`
     SELECT id, email, token_balance, subscription_plan, plan_slug, plan_name, last_token_grant_cycle 
     FROM users 
-    WHERE (id::text = $1 AND $1 != '') 
+    WHERE (${idAsText} = $1 AND $1 != '') 
        OR (LOWER(TRIM(email)) = LOWER(TRIM($2)) AND $2 != '')
        OR (LOWER(TRIM(email)) = LOWER(TRIM($1)) AND $1 != '')
     LIMIT 1
@@ -877,17 +1064,7 @@ export async function grantMonthlyPlanTokenReward(
 
   if (tokensToGrant <= 0) tokensToGrant = 500;
 
-  const updateRes = await query(`
-    UPDATE users 
-    SET token_balance = COALESCE(token_balance, 0) + $1,
-        last_token_grant_cycle = $2,
-        last_token_grant_date = NOW(),
-        updated_at = NOW()
-    WHERE id = $3
-    RETURNING token_balance
-  `, [tokensToGrant, currentCycle, user.id]);
-
-  const updated = parseDbRows(updateRes);
+  const updated = await creditTokenBalance(user.id, tokensToGrant, currentCycle);
   const newBalance = Number(updated[0]?.token_balance ?? (Number(user.token_balance || 0) + tokensToGrant));
 
   const planDesc = opt?.planName || user.plan_name || planSlug;

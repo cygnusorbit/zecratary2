@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '@/components/LanguageProvider';
 
+import SecretInput from '@/components/SecretInput';
 function normalizeBool(val: any, fallback = false): boolean {
   if (val === undefined || val === null) return fallback;
   if (typeof val === 'boolean') return val;
@@ -1188,7 +1189,7 @@ export default function AdminPaymentGatewayPage() {
                 )}
               </div>
               <div className="relative">
-                <input
+                <SecretInput
                   type={visibleFields['stripePublishable'] ? 'text' : 'password'}
                   autoComplete="off"
                   data-lpignore="true"
@@ -1220,7 +1221,7 @@ export default function AdminPaymentGatewayPage() {
                 )}
               </div>
               <div className="relative">
-                <input
+                <SecretInput
                   type={visibleFields['stripeSecret'] ? 'text' : 'password'}
                   autoComplete="off"
                   data-lpignore="true"
@@ -1254,7 +1255,7 @@ export default function AdminPaymentGatewayPage() {
               )}
             </div>
             <div className="relative">
-              <input
+              <SecretInput
                 type={visibleFields['stripeWebhook'] ? 'text' : 'password'}
                 autoComplete="off"
                 data-lpignore="true"
@@ -1435,7 +1436,7 @@ export default function AdminPaymentGatewayPage() {
                 )}
               </div>
               <div className="relative">
-                <input
+                <SecretInput
                   type={visibleFields['paypalClientId'] ? 'text' : 'password'}
                   autoComplete="off"
                   data-lpignore="true"
@@ -1467,7 +1468,7 @@ export default function AdminPaymentGatewayPage() {
                 )}
               </div>
               <div className="relative">
-                <input
+                <SecretInput
                   type={visibleFields['paypalSecret'] ? 'text' : 'password'}
                   autoComplete="off"
                   data-lpignore="true"
@@ -1493,7 +1494,7 @@ export default function AdminPaymentGatewayPage() {
           <div className="text-xs space-y-1">
             <label className="font-bold">{tr('paypalWebhookId', 'PayPal Webhook ID')}</label>
             <div className="relative">
-              <input
+              <SecretInput
                 type={visibleFields['paypalWebhookId'] ? 'text' : 'password'}
                 autoComplete="off"
                 data-lpignore="true"

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { hasDatabaseConnection, getAdapterClient } from '@/lib/db';
 import fs from 'fs';
 import path from 'path';
 
@@ -17,19 +18,9 @@ function parseDbRow<T = any>(res: any): T | null {
 }
 
 
-// Helper to query PostgreSQL safely if available
+// Client for the active database (PostgreSQL or MySQL) through the shared adapter, null when none is configured.
 async function getPgClient() {
-  const connStr = process.env.DATABASE_URL || process.env.POSTGRES_URL;
-  if (!connStr || connStr.includes('[YOUR-PASSWORD]')) return null;
-  try {
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-    const cleanConn = connStr.replace(/([?&])sslmode=[^&]+(&|$)/, '$1').replace(/[?&]$/, '');
-    const { Pool } = require('pg');
-    const pool = new Pool({ connectionString: cleanConn, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 5000 });
-    return await pool.connect();
-  } catch (_) {
-    return null;
-  }
+  return hasDatabaseConnection() ? getAdapterClient() : null;
 }
 
 // Ensure schema self-healing non-blocking DDL

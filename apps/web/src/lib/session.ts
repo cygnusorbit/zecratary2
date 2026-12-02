@@ -163,3 +163,21 @@ export function hashPassword(plain: string): string {
   const hash = crypto.scryptSync(plain, salt, 32);
   return 'scrypt$' + salt.toString('hex') + '$' + hash.toString('hex');
 }
+
+// ---------- legacy cookies ----------
+// Older versions copied the whole user object into these cookies (about 1.5 KB each). Browsers share cookies across
+// every port of the same host, so they bloated requests to other local apps. They are no longer set or read;
+// every auth response expires them so existing browsers shed them.
+export const LEGACY_COOKIES = ['zecratary_session', 'zecratary_current_user', 'zecratary_auth_session', 'currentUser', 'user', 'token', 'zecratary_user'];
+
+export function expireLegacyCookies(response: { cookies: { set: (opts: any) => any } }): void {
+  for (const name of LEGACY_COOKIES) {
+    response.cookies.set({ name, value: '', path: '/', maxAge: 0, expires: new Date(0), sameSite: 'lax' });
+  }
+}
+
+// Identity of the caller from the signed session cookie only (never from client-supplied cookie JSON).
+export function sessionIdentity(req: Request): { id: string; email: string } | null {
+  const s = readSessionFromRequest(req);
+  return s ? { id: s.sub, email: s.email } : null;
+}

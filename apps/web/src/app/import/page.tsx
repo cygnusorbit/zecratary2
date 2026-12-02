@@ -66,9 +66,9 @@ export default function ImportPage() {
   const [tokenName, setTokenName] = useState<string>('Foodie Token');
   const [isTokenEnabled, setIsTokenEnabled] = useState<boolean>(true);
   const [tokenCosts, setTokenCosts] = useState<{ url: number; text: number; photo: number }>({
-    url: 2,
-    text: 1,
-    photo: 3
+    url: 5,
+    text: 2,
+    photo: 10
   });
   const [tokenPackages, setTokenPackages] = useState<any[]>([]);
   const [isTokenPurchaseOpen, setIsTokenPurchaseOpen] = useState(false);
@@ -153,9 +153,9 @@ export default function ImportPage() {
             if (data.isEnabled !== undefined) setIsTokenEnabled(Boolean(data.isEnabled));
             if (data.costs) {
               setTokenCosts({
-                url: Number(data.costs.importUrl ?? 2),
-                text: Number(data.costs.importText ?? 1),
-                photo: Number(data.costs.importPhoto ?? 3)
+                url: Number(data.costs.importUrl ?? data.costs.import_url ?? 5),
+                text: Number(data.costs.importText ?? data.costs.import_text ?? 2),
+                photo: Number(data.costs.importPhoto ?? data.costs.import_photo ?? 10)
               });
             }
             if (Array.isArray(data.packages) && data.packages.length > 0) {
@@ -179,9 +179,9 @@ export default function ImportPage() {
             if (s.tokenName) setTokenName(s.tokenName);
             if (s.isEnabled !== undefined) setIsTokenEnabled(Boolean(s.isEnabled));
             setTokenCosts({
-              url: Number(s.importUrlCost ?? 2),
-              text: Number(s.importTextCost ?? 1),
-              photo: Number(s.importPhotoCost ?? 3)
+              url: Number(s.importUrlCost ?? 5),
+              text: Number(s.importTextCost ?? 2),
+              photo: Number(s.importPhotoCost ?? 10)
             });
             if (Array.isArray(s.packages) && s.packages.length > 0) {
               setTokenPackages(s.packages);

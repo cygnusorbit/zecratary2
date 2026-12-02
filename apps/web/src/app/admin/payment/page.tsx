@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '@/components/LanguageProvider';
 
+import SecretInput from '@/components/SecretInput';
 interface PaymentTransaction {
   id: string;
   customerName: string;
@@ -1166,7 +1167,7 @@ export default function AdminPaymentPage() {
 
               <div>
                 <label className="block font-bold mb-1 opacity-75">{tr('adminPayLabelSecretKey', 'Stripe Secret Key')}</label>
-                <input
+                <SecretInput
                   type="password"
                   autoComplete="off"
                   data-lpignore="true"
@@ -1184,7 +1185,7 @@ export default function AdminPaymentPage() {
 
               <div>
                 <label className="block font-bold mb-1 opacity-75">{tr('adminPayLabelWebhookSecret', 'Stripe Webhook Secret')}</label>
-                <input
+                <SecretInput
                   type="password"
                   autoComplete="off"
                   data-lpignore="true"
@@ -1243,7 +1244,7 @@ export default function AdminPaymentPage() {
 
               <div>
                 <label className="block font-bold mb-1 opacity-75">{tr('adminPayLabelClientSecret', 'PayPal Secret Key')}</label>
-                <input
+                <SecretInput
                   type="password"
                   autoComplete="off"
                   data-lpignore="true"

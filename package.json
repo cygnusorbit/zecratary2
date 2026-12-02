@@ -1,6 +1,6 @@
 {
   "name": "zecratary-monorepo",
-  "version": "1.1.52",
+  "version": "1.1.54",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -10,6 +10,7 @@
     "build": "turbo run build && (ln -sfn apps/web/.next .next 2>/dev/null || true) && (cp server.js apps/web/.next/standalone/server.js 2>/dev/null || true)",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
+    "check:sql": "node scripts/check-sql.mjs",
     "start": "node server.js",
     "version:bump": "python update_version.py",
     "postinstall": "npm run prisma:generate 2>/dev/null || true",

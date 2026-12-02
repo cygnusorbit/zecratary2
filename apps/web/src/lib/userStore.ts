@@ -71,9 +71,13 @@ export async function listUsers(): Promise<UserRow[]> {
 
 export async function createUser(u: { id: string; email: string; name: string; role?: string; plan?: string; passwordHash?: string | null }): Promise<void> {
   await ensure();
+  // A new account starts with the configured starting tokens and an empty wallet on either engine
+  // (the column defaults differ between PostgreSQL and MySQL).
+  let startingTokens = 100;
+  try { const ts = await import('@/lib/tokenService'); await ts.initTokenTables(); startingTokens = await ts.getStartingTokenBalance(); } catch (_) {}
   await query(
-    'INSERT INTO users (id, email, name, role, subscription_plan, password_hash) VALUES ($1, $2, $3, $4, $5, $6)',
-    [u.id, u.email.toLowerCase(), u.name, u.role || 'user', u.plan || 'taster', u.passwordHash || null]
+    'INSERT INTO users (id, email, name, role, subscription_plan, password_hash, token_balance, wallet_balance) VALUES ($1, $2, $3, $4, $5, $6, $7, 0)',
+    [u.id, u.email.toLowerCase(), u.name, u.role || 'user', u.plan || 'taster', u.passwordHash || null, startingTokens]
   );
 }
 

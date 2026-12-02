@@ -3,6 +3,7 @@ import { gatherSourceRecipes, sourceRecipesToPrompt, findSourceImages, type Sour
 import { query } from '@/lib/db';
 import { getServerAdminSettings } from '@/lib/serverSettings';
 import { scopeToSession } from '@/lib/requestUser';
+import { recordAiCall } from '@/lib/aiUsageLogger';
 
 // Asks Gemini (with Google Search) for real recipe page links. The links are only candidates: each one is fetched and must contain a readable recipe before it is used.
 async function webSearchRecipeUrls(apiKey: string, model: string, query: string, skip: string[]): Promise<string[]> {
@@ -318,6 +319,7 @@ export async function POST(req: NextRequest) {
           if (provider === 'gemini') {
             let model = resolveGeminiModel(sanitizeGeminiModel(initialModel));
             for (let attempt = 0; attempt < 3 && !text; attempt++) {
+              const stStarted = Date.now();
               const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -330,12 +332,13 @@ export async function POST(req: NextRequest) {
                 cache: 'no-store',
               });
               const d: any = await r.json().catch(() => ({}));
-              if (r.ok) { text = (d?.candidates?.[0]?.content?.parts || []).map((p: any) => p?.text || '').join('').trim(); break; }
+              if (r.ok) { recordAiCall({ provider: 'gemini', model, data: d, source: 'chef_chat', startedAt: stStarted, userId: reqUserId, userEmail: reqUserEmail }); text = (d?.candidates?.[0]?.content?.parts || []).map((p: any) => p?.text || '').join('').trim(); break; }
               if (!isRetiredModelError(r.status, d?.error?.message || '')) break;
               retiredGeminiModels.add(model);
               model = resolveGeminiModel(model);
             }
           } else {
+            const stStarted = Date.now();
             const r = await fetch('https://api.openai.com/v1/chat/completions', {
               method: 'POST',
               headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
@@ -344,6 +347,7 @@ export async function POST(req: NextRequest) {
               cache: 'no-store',
             });
             const d: any = await r.json().catch(() => ({}));
+            if (r.ok) recordAiCall({ provider: 'openai', model: initialModel || 'gpt-4o', data: d, source: 'chef_chat', startedAt: stStarted, userId: reqUserId, userEmail: reqUserEmail });
             text = String(d?.choices?.[0]?.message?.content || '').trim();
           }
           if (text) reply = text.replace(/[*_#`]/g, '').slice(0, 400);
@@ -432,6 +436,7 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
           let model = resolveGeminiModel(sanitizeGeminiModel(initialModel));
           let d: any = {};
           for (let attempt = 0; attempt < 3; attempt++) {
+            const cnStarted = Date.now();
             const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -444,12 +449,14 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
               cache: 'no-store',
             });
             d = await r.json().catch(() => ({}));
+            if (r.ok) recordAiCall({ provider: 'gemini', model, data: d, source: 'chef_consult', startedAt: cnStarted, userId: reqUserId, userEmail: reqUserEmail });
             if (r.ok || !isRetiredModelError(r.status, d?.error?.message || '')) break;
             retiredGeminiModels.add(model);
             model = resolveGeminiModel(model);
           }
           raw = (d?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text).filter(Boolean).join('');
         } else {
+          const cnStarted = Date.now();
           const r = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
@@ -464,6 +471,7 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
             cache: 'no-store',
           });
           const d: any = await r.json().catch(() => ({}));
+          if (r.ok) recordAiCall({ provider: 'openai', model: initialModel || 'gpt-4o', data: d, source: 'chef_consult', startedAt: cnStarted, userId: reqUserId, userEmail: reqUserEmail });
           raw = d?.choices?.[0]?.message?.content || '';
         }
         const parsedC = extractJson(raw);
@@ -659,6 +667,7 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
       };
 
       // Primary Attempt
+      const mainStartedAt = Date.now();
       let { res, data } = await generateGeminiContent(targetModel, enableWebSearch && !structured);
 
       // Graceful Retry 1: If search tools caused a 400 error, retry without tools
@@ -698,11 +707,15 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
         throw new Error(data?.error?.message || `Google Gemini API returned status ${res.status}`);
       }
 
+      // Real token counts reported by Gemini for this answer (failed attempts above are not billed)
+      recordAiCall({ provider: 'gemini', model: finalModelUsed, data, source: structured ? 'chef_plan' : 'chef', startedAt: mainStartedAt, userId: reqUserId, userEmail: reqUserEmail });
+
       const parts = data?.candidates?.[0]?.content?.parts || [];
       replyText = parts.map((p: any) => p.text).filter(Boolean).join('\n') || '';
     } else {
       // OpenAI REST Integration
       finalModelUsed = initialModel || 'gpt-4o';
+      const mainStartedAt = Date.now();
       const openAiRes = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -727,6 +740,7 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
         throw new Error(openAiData?.error?.message || `OpenAI API returned status ${openAiRes.status}`);
       }
 
+      recordAiCall({ provider: 'openai', model: finalModelUsed, data: openAiData, source: structured ? 'chef_plan' : 'chef', startedAt: mainStartedAt, userId: reqUserId, userEmail: reqUserEmail });
       replyText = openAiData?.choices?.[0]?.message?.content || '';
     }
 
@@ -763,6 +777,7 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
     // 5. Server-Side Token Deduction (Resilient, 1-argument options contract)
     let remainingTokens: number | null = null;
     let consumedTokens: number = 0;
+    let chargeError: string | null = null;
 
     try {
       const activeUser = reqUserEmail || reqUserId;
@@ -793,6 +808,11 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
           if (deduction && deduction.success && Number(deduction.deducted) > 0) {
             consumedTokens = Number(deduction.deducted);
           }
+          // A failed charge is never silent: log it and tell the page. A login with no token account (admin) is not an error.
+          if (deduction && deduction.success === false) {
+            console.error('[/api/ai] Token deduction failed:', deduction.error);
+            if (!/not found/i.test(String(deduction.error || ''))) chargeError = String(deduction.error || 'Tokens could not be deducted.');
+          }
           if (deduction && typeof deduction.currentBalance === 'number') {
             remainingTokens = deduction.currentBalance;
           } else if (deduction && typeof deduction.balance === 'number') {
@@ -802,7 +822,10 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
           }
         }
       }
-    } catch (_) {}
+    } catch (chargeErr: any) {
+      console.error('[/api/ai] Token deduction error:', chargeErr);
+      chargeError = String(chargeErr?.message || 'Tokens could not be deducted.');
+    }
 
     return NextResponse.json({
       success: true,
@@ -813,6 +836,7 @@ Reply ONLY with JSON: {"ready": boolean, "reply": string}. When not ready, "repl
       resultDisplayMode,
       remainingBalance: remainingTokens,
       consumedSystemTokens: consumedTokens,
+      chargeError,
       sourcesUsed: sourceRecipes.map((r) => ({ title: r.title, url: r.url })),
       appliedSettings: {
         provider,

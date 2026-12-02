@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isMasked } from '@/lib/adminGuard';
 import { getStoredChefApiKey } from '@/lib/serverSettings';
+import { hasDatabaseConnection, getAdapterClient } from '@/lib/db';
 import fs from 'fs';
 import path from 'path';
 
@@ -21,26 +22,9 @@ function parseDbRow<T = any>(res: any): T | null {
 
 export const dynamic = 'force-dynamic';
 
-let cachedPool: any = null;
-
+// Shared database adapter (PostgreSQL or MySQL, whichever is active). Same `{ rows }` shape the pg pool returned.
 async function getPostgresPool() {
-  if (cachedPool) return cachedPool;
-  const connStr = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
-  if (!connStr) return null;
-  try {
-    const { Pool } = await import('pg');
-    const requiresSsl = connStr.includes('sslmode=require') || 
-                        connStr.includes('neon.tech') || 
-                        connStr.includes('supabase.co') || 
-                        process.env.NODE_ENV === 'production';
-    cachedPool = new Pool({
-      connectionString: connStr,
-      ssl: requiresSsl ? { rejectUnauthorized: false } : false
-    });
-    return cachedPool;
-  } catch (err) {
-    return null;
-  }
+  return hasDatabaseConnection() ? getAdapterClient() : null;
 }
 
 function cleanCredential(val?: string): string {
@@ -203,14 +187,30 @@ export async function POST(req: NextRequest) {
             }
             chef = chef || {};
             chef.availableGeminiModels = catalogModels;
-            await pool.query(
-              `UPDATE admin_settings 
-               SET chef_ai_settings = $1::jsonb,
-                   value = jsonb_set(COALESCE(value, '{}'::jsonb), '{chefAiSettings,availableGeminiModels}', $2::jsonb),
-                   updated_at = NOW() 
-               WHERE id = $3;`,
-              [JSON.stringify(chef), JSON.stringify(catalogModels), row.id]
-            );
+
+            // `value` holds the whole settings JSON (jsonb on PostgreSQL, text on MySQL): update it in code so both engines work.
+            let valueObj: any = row.value;
+            if (typeof valueObj === 'string') {
+              try { valueObj = JSON.parse(valueObj); } catch (_) { valueObj = null; }
+            }
+            const sets: string[] = [];
+            const vals: any[] = [];
+            if (Object.prototype.hasOwnProperty.call(row, 'chef_ai_settings')) {
+              vals.push(JSON.stringify(chef));
+              sets.push(`chef_ai_settings = $${vals.length}`);
+            }
+            if (valueObj && typeof valueObj === 'object' && valueObj.chefAiSettings) {
+              valueObj.chefAiSettings = { ...valueObj.chefAiSettings, availableGeminiModels: catalogModels };
+              vals.push(JSON.stringify(valueObj));
+              sets.push(`value = $${vals.length}`);
+            }
+            if (sets.length > 0) {
+              vals.push(row.id);
+              await pool.query(
+                `UPDATE admin_settings SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${vals.length}`,
+                vals
+              );
+            }
           }
         } catch (_) {}
       }

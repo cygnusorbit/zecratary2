@@ -220,7 +220,7 @@ export async function POST(req: NextRequest) {
 
     // Persist to the active database (settings mirror + the authoritative token_settings table)
     try { await setJsonSetting('token_settings', updated, 'tokens'); } catch (_) {}
-    try { await saveTokenSettingsDb(updated); } catch (_) {}
+    try { await saveTokenSettingsDb(updated); } catch (e: any) { console.error('[token-settings] could not write the token_settings table:', e?.message || e); }
 
     // Persist to MySQL
     try {

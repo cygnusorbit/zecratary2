@@ -4,7 +4,7 @@ import {
   verifyAdminPassword, verifyPasswordAgainst, isLoginBlocked, recordLoginFailure, clearLoginFailures
 } from '@/lib/session';
 import { findUserByEmail, createUser, setPasswordHash, toPublicUser } from '@/lib/userStore';
-import { hashPassword } from '@/lib/session';
+import { hashPassword, expireLegacyCookies } from '@/lib/session';
 import { findJsonUser, readJsonUsers, writeJsonUsers } from '@/lib/userJson';
 import fs from 'fs';
 import path from 'path';
@@ -26,6 +26,9 @@ function parseDbRow<T = any>(res: any): T | null {
 
 export const dynamic = 'force-dynamic';
 
+let pgLoginColumnsReady = false;
+let mysqlLoginColumnsReady = false;
+
 async function recordDatabaseLogin(email: string, userId?: string): Promise<void> {
   const cleanEmail = email.toLowerCase().trim();
   const cleanUserId = userId || '';
@@ -34,12 +37,15 @@ async function recordDatabaseLogin(email: string, userId?: string): Promise<void
   try {
     const dbLib = await import('@/lib/db').catch(() => null);
     if (dbLib && typeof dbLib.query === 'function') {
-      try {
-        await dbLib.query(`
-          ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP WITH TIME ZONE;
-          ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE;
-        `);
-      } catch (_) {}
+      if (!pgLoginColumnsReady) {
+        try {
+          await dbLib.query(`
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP WITH TIME ZONE;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE;
+          `);
+          pgLoginColumnsReady = true;
+        } catch (_) {}
+      }
       if (cleanUserId) {
         await dbLib.query(
           `UPDATE users SET last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
@@ -80,9 +86,12 @@ async function recordDatabaseLogin(email: string, userId?: string): Promise<void
   try {
     const mysqlLib = await import('@/lib/mysql').catch(() => null);
     if (mysqlLib && typeof mysqlLib.queryMysql === 'function') {
-      try {
-        await mysqlLib.queryMysql(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at DATETIME;`);
-      } catch (_) {}
+      if (!mysqlLoginColumnsReady) {
+        try {
+          await mysqlLib.queryMysql(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at DATETIME;`);
+        } catch (_) {}
+        mysqlLoginColumnsReady = true;
+      }
       await mysqlLib.queryMysql(
         `UPDATE users SET last_login_at = NOW(), updated_at = NOW() WHERE LOWER(email) = LOWER(?) OR id = ?`,
         [cleanEmail, cleanUserId]
@@ -219,7 +228,8 @@ export async function POST(req: NextRequest) {
     delete foundUser.password_hash;
     clearLoginFailures(limiterKey);
 
-    await recordDatabaseLogin(email, foundUser.id);
+    // Audit write (last_login_at) runs in the background: the sign-in must not wait for two database round trips.
+    void recordDatabaseLogin(email, foundUser.id).catch(() => {});
 
     const response = NextResponse.json({
       success: true,
@@ -227,17 +237,7 @@ export async function POST(req: NextRequest) {
       redirectUrl: '/dashboard'
     });
 
-    const serialized = JSON.stringify(foundUser);
-    const cookieKeys = ['zecratary_session', 'zecratary_current_user', 'zecratary_auth_session', 'currentUser'];
-    for (const ck of cookieKeys) {
-      response.cookies.set(ck, serialized, {
-        path: '/',
-        httpOnly: false,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 86400 * 7
-      });
-    }
+    expireLegacyCookies(response);
 
     if (enforced) {
       const sid = signSession({ id: foundUser.id, email, role: foundUser.role === 'admin' ? 'admin' : 'user' });

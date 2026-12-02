@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { expireLegacyCookies } from '@/lib/session';
 import fs from 'fs';
 import path from 'path';
 import { syncUserToPostgres } from '@/lib/postgresUser';
@@ -176,13 +177,11 @@ export async function GET(req: NextRequest) {
     (function() {
       try {
         var user = ${serializedUser};
-        var encoded = encodeURIComponent(JSON.stringify(user));
         var rawJson = JSON.stringify(user);
 
         var keys = ['zecratary_session', 'zecratary_current_user', 'zecratary_auth_session', 'currentUser', 'user'];
         for (var i = 0; i < keys.length; i++) {
           localStorage.setItem(keys[i], rawJson);
-          document.cookie = keys[i] + '=' + encoded + '; path=/; max-age=604800; SameSite=Lax';
         }
 
         window.dispatchEvent(new Event('zecratary_auth_changed'));
@@ -212,16 +211,7 @@ export async function GET(req: NextRequest) {
       }
     });
 
-    const cookieNames = ['zecratary_session', 'zecratary_current_user', 'zecratary_auth_session', 'currentUser'];
-    for (const cname of cookieNames) {
-      response.cookies.set(cname, serializedUser, {
-        path: '/',
-        httpOnly: false,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 86400 * 7
-      });
-    }
+    expireLegacyCookies(response);
 
     return response;
   } catch (err: any) {

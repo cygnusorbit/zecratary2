@@ -246,8 +246,8 @@ export default function DynamicHomePage() {
   // Dynamic CMS Page State
   const [allPages, setAllPages] = useState<DynamicPageRecord[]>([]);
   const [activePage, setActivePage] = useState<DynamicPageRecord>(DEFAULT_HOMEPAGE_FALLBACK);
-  const [allRecipes, setAllRecipes] = useState<any[]>(DEFAULT_COMMUNITY_RECIPES);
-  const [plans, setPlans] = useState<any[]>(DEFAULT_SUBSCRIPTION_PLANS);
+  const [allRecipes, setAllRecipes] = useState<any[]>([]);
+  const [plans, setPlans] = useState<any[]>([]);
 
   // Loading States for Shadow Loaders
   const [pageLoading, setPageLoading] = useState<boolean>(true);

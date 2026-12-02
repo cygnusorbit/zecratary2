@@ -12,6 +12,7 @@ import {
 import { getCurrentUser, initAuthStorage } from '@/lib/auth';
 import { useTranslation } from '@/components/LanguageProvider';
 import { applyThemeToDocument } from '@/lib/themeConfig';
+import SecretInput from '@/components/SecretInput';
 import { 
   purgeLegacyBrowserAdminStorage, 
   fetchServerAdminSettings 
@@ -1404,7 +1405,7 @@ export default function AdminUserManagementPage() {
                 </label>
                 <div className="relative">
                   <Lock className="h-4 w-4 absolute left-3.5 top-3" style={{ color: 'var(--color-text-secondary)' }} />
-                  <input 
+                  <SecretInput 
                     type="password" 
                     required 
                     data-lpignore="true"
@@ -1613,7 +1614,7 @@ export default function AdminUserManagementPage() {
                 </label>
                 <div className="relative">
                   <Lock className="h-4 w-4 absolute left-3.5 top-3" style={{ color: 'var(--color-text-secondary)' }} />
-                  <input 
+                  <SecretInput 
                     type="password" 
                     data-lpignore="true"
                     data-form-type="other"

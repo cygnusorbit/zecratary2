@@ -52,32 +52,10 @@ let inMemoryUser: User | null = null;
 export function initAuthStorage(): void {
   if (typeof window === 'undefined') return;
   try {
+    purgeLegacyCookies();
     let current = localStorage.getItem('zecratary_current_user');
     
-    // Cookie-to-LocalStorage Hydration Bridge
-    if (!current || current === 'null' || current === '{}') {
-      const cookieMatches = [
-        document.cookie.match(/(?:^|;\s*)zecratary_session=([^;]+)/),
-        document.cookie.match(/(?:^|;\s*)zecratary_current_user=([^;]+)/),
-        document.cookie.match(/(?:^|;\s*)zecratary_auth_session=([^;]+)/),
-        document.cookie.match(/(?:^|;\s*)currentUser=([^;]+)/)
-      ];
-      
-      for (const m of cookieMatches) {
-        if (m && m[1]) {
-          try {
-            const decoded = decodeURIComponent(m[1]);
-            const parsed = JSON.parse(decoded);
-            if (parsed && (parsed.email || parsed.id)) {
-              localStorage.setItem('zecratary_current_user', JSON.stringify(parsed));
-              inMemoryUser = parsed;
-              current = JSON.stringify(parsed);
-              break;
-            }
-          } catch (_) {}
-        }
-      }
-    } else {
+    if (current && current !== 'null' && current !== '{}') {
       try { inMemoryUser = JSON.parse(current); } catch (_) {}
     }
 
@@ -101,61 +79,40 @@ export function getCurrentUser(): User | null {
       }
     }
 
-    const cookieMatches = [
-      document.cookie.match(/(?:^|;\s*)zecratary_session=([^;]+)/),
-      document.cookie.match(/(?:^|;\s*)zecratary_current_user=([^;]+)/),
-      document.cookie.match(/(?:^|;\s*)zecratary_auth_session=([^;]+)/),
-      document.cookie.match(/(?:^|;\s*)currentUser=([^;]+)/)
-    ];
-    for (const m of cookieMatches) {
-      if (m && m[1]) {
-        try {
-          const parsed = JSON.parse(decodeURIComponent(m[1]));
-          if (parsed && (parsed.email || parsed.id)) {
-            inMemoryUser = parsed;
-            localStorage.setItem('zecratary_current_user', JSON.stringify(parsed));
-            return inMemoryUser;
-          }
-        } catch (_) {}
-      }
-    }
   } catch (_) {}
   return null;
 }
 
-export function syncSessionCookie(user: any): void {
-  if (typeof window === 'undefined' || !user) return;
-  try {
-    const raw = JSON.stringify(user);
-    const encoded = encodeURIComponent(raw);
-    const keys = ['zecratary_session', 'zecratary_current_user', 'zecratary_auth_session', 'currentUser'];
-    keys.forEach(k => {
-      document.cookie = `${k}=${encoded}; path=/; max-age=604800; SameSite=Lax`;
-    });
-  } catch (_) {}
-}
+// Kept for callers that still import it. The signed HttpOnly zecratary_sid cookie (set by the server) is the only
+// session cookie now; the signed-in user's profile lives in localStorage, never in a cookie.
+export function syncSessionCookie(_user?: any): void {}
 
+// Legacy name: true when a signed-in user is stored in this browser (the server remains the authority via checkServerSession).
 export function isSessionCookieValid(): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    const cookieMatches = [
-      document.cookie.match(/(?:^|;\s*)zecratary_session=([^;]+)/),
-      document.cookie.match(/(?:^|;\s*)zecratary_current_user=([^;]+)/),
-      document.cookie.match(/(?:^|;\s*)zecratary_auth_session=([^;]+)/),
-      document.cookie.match(/(?:^|;\s*)currentUser=([^;]+)/)
-    ];
-    for (const m of cookieMatches) {
-      if (m && m[1]) {
-        try {
-          const parsed = JSON.parse(decodeURIComponent(m[1]));
-          if (parsed && (parsed.email || parsed.id)) {
-            return true;
-          }
-        } catch (_) {}
+    const raw = localStorage.getItem('zecratary_current_user');
+    if (!raw || raw === 'null') return false;
+    const parsed = JSON.parse(raw);
+    return !!(parsed && (parsed.email || parsed.id));
+  } catch (_) {
+    return false;
+  }
+}
+
+// Expires cookies older versions stored (the full user JSON, ~1.5 KB each, sent to every app on the same host).
+const LEGACY_COOKIE_NAMES = ['zecratary_session', 'zecratary_current_user', 'zecratary_auth_session', 'currentUser', 'user', 'token', 'zecratary_user'];
+export function purgeLegacyCookies(): void {
+  if (typeof document === 'undefined') return;
+  try {
+    const have = document.cookie;
+    if (!have) return;
+    for (const k of LEGACY_COOKIE_NAMES) {
+      if (new RegExp('(?:^|;\\s*)' + k + '=').test(have)) {
+        document.cookie = `${k}=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax`;
       }
     }
   } catch (_) {}
-  return false;
 }
 
 export function setCurrentUser(user: User | null): void {
@@ -166,19 +123,16 @@ export function setCurrentUser(user: User | null): void {
     if (!user) {
       keys.forEach(k => {
         localStorage.removeItem(k);
-        document.cookie = `${k}=; path=/; max-age=0; SameSite=Lax`;
       });
+      purgeLegacyCookies();
       return;
     }
 
     const raw = JSON.stringify(user);
-    const encoded = encodeURIComponent(raw);
     keys.forEach(k => {
       localStorage.setItem(k, raw);
-      document.cookie = `${k}=${encoded}; path=/; max-age=604800; SameSite=Lax`;
     });
-
-    syncSessionCookie(user);
+    purgeLegacyCookies();
   } catch (_) {}
 
   try {
@@ -273,10 +227,7 @@ export async function checkServerSession(force = false): Promise<'valid' | 'inva
 }
 
 export async function logoutUser(): Promise<void> {
-  try {
-    await fetch('/api/auth/logout', { method: 'POST', cache: 'no-store' });
-  } catch (_) {}
-
+  // 1. Forget the browser-side sign-in right away so the UI reacts at once, whatever the server is doing.
   if (typeof window !== 'undefined') {
     const keys = [
       'zecratary_current_user',
@@ -303,10 +254,20 @@ export async function logoutUser(): Promise<void> {
   }
 
   setCurrentUser(null);
+  serverSessionCheck = null;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('zecratary_auth_changed'));
     window.dispatchEvent(new Event('storage'));
   }
+
+  // 2. Ask the server to drop the HttpOnly session cookie, but never wait longer than 2 seconds for it.
+  //    keepalive lets the request (and its Set-Cookie) finish even if the page navigates away first.
+  try {
+    await Promise.race([
+      fetch('/api/auth/logout', { method: 'POST', cache: 'no-store', keepalive: true }).catch(() => null),
+      new Promise(resolve => setTimeout(resolve, 2000))
+    ]);
+  } catch (_) {}
 }
 
 export async function registerUser(payload: { email: string; name?: string; password?: string; [key: string]: any }): Promise<any> {

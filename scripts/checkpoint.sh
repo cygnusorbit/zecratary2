@@ -34,8 +34,10 @@ if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
 fi
 git tag -a "$TAG" -m "$LABEL"
 git branch -f "$BACKUP"
+[ "$(git branch --show-current)" = "main" ] || echo "! Note: on branch $(git branch --show-current), not main; the push below still sends this commit to origin/main." >&2
 
-echo "→ Force-pushing main (overwrites origin/main)"
-git push -u origin main --force
+BRANCH="$(git branch --show-current)"
+echo "→ Force-pushing ${BRANCH} to origin/main (overwrites origin/main)"
+git push -u origin HEAD:main --force
 
 echo "✓ Done: v${VERSION}  tag=${TAG}  backup=${BACKUP}"

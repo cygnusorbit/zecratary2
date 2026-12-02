@@ -38,3 +38,6 @@ backups/*.sql
 .env.local
 CODEBASE_SOURCE.md
 dist/
+
+# Runtime data mirror written when the server runs from apps/web (holds settings and API keys)
+apps/web/apps/web/data/
